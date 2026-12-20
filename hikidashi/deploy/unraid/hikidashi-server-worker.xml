@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<!-- Enrich and embed on new reels: `hikidashi worker` in the server image,
+     apart from the web UI so a yt-dlp hang never takes it down. The same
+     Data path as Hikidashi's, which it shares the database with. -->
+<Container version="2">
+  <Name>Hikidashi-Server-Worker</Name>
+  <Repository>ghcr.io/spanthetree/hikidashi-server:latest</Repository>
+  <Registry>https://github.com/spanthetree/hikidashi/pkgs/container/hikidashi-server</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/spanthetree/hikidashi/issues</Support>
+  <Project>https://github.com/spanthetree/hikidashi</Project>
+  <ReadMe>https://github.com/spanthetree/hikidashi/blob/master/docs/install-unraid.md</ReadMe>
+  <Overview>The Hikidashi server's own worker: it downloads each new reel and its thumbnail, and embeds reels for search by meaning. Every Hikidashi install needs it, beside the Hikidashi container.[br][br]Give it exactly the same Data path as Hikidashi: they share the database there, and nothing else. No port: it serves nothing, but it does reach Instagram and downloads the embedder once.</Overview>
+  <Category>MediaApp:Video Productivity:</Category>
+  <WebUI/>
+  <TemplateURL>https://raw.githubusercontent.com/spanthetree/hikidashi/master/deploy/unraid/hikidashi-server-worker.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/spanthetree/hikidashi/master/deploy/unraid/icon.png</Icon>
+  <!-- The same user as Hikidashi; its name in the Pipeline page; two cores. -->
+  <ExtraParams>--user 99:100 --restart=unless-stopped --hostname=hikidashi-server-worker --cpus=2 --stop-timeout=30</ExtraParams>
+  <!-- Its own log file: two writers rotating one file lose lines. -->
+  <PostArgs>hikidashi worker --log server-worker.log</PostArgs>
+  <CPUset/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires>Hikidashi, on the same Data path.</Requires>
+  <Config Name="Data" Target="/data" Default="/mnt/cache/appdata/hikidashi" Mode="rw" Description="Exactly Hikidashi's Data path. A pool, never /mnt/user." Type="Path" Display="always" Required="true" Mask="false">/mnt/cache/appdata/hikidashi</Config>
+  <Config Name="Stages" Target="HIKIDASHI_LOCAL_STAGES" Default="enrich,embed" Mode="" Description="Of enrich and embed. The other stages need the worker image." Type="Variable" Display="advanced" Required="true" Mask="false">enrich,embed</Config>
+  <Config Name="Hosted AI: OpenAI key" Target="OPENAI_API_KEY" Default="" Mode="" Description="Optional. The server's own OpenAI key, for hosted AI (docs/operation.md#hosted-ai). Also settable, encrypted, on the server's Account → AI providers. Nothing is sent until the switch there is turned on." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="Hosted AI: Groq key" Target="GROQ_API_KEY" Default="" Mode="" Description="Optional. The server's own Groq key: free Whisper transcription." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="Hosted AI: monthly budget" Target="HIKIDASHI_HOSTED_BUDGET" Default="" Mode="" Description="USD a month for the server's API. Required before it can be turned on; it turns itself off when reached." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Hosted AI: secret key" Target="HIKIDASHI_SECRET_KEY" Default="" Mode="" Description="Encrypts the API keys saved in the database. Empty: a random one in /data/secret.key. The same here and in the server." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="Unload after" Target="HIKIDASHI_UNLOAD_AFTER" Default="300" Mode="" Description="Seconds with no work before the embedder is unloaded." Type="Variable" Display="advanced" Required="false" Mask="false">300</Config>
+  <Config Name="Log to syslog" Target="HIKIDASHI_SYSLOG" Default="" Mode="" Description="Also send the log to a syslog server, as udp://192.168.1.10:514 (Unraid's own, under Settings, Syslog Server). Empty: off." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Log to Loki" Target="HIKIDASHI_LOKI_URL" Default="" Mode="" Description="Also push the log to Loki, as http://192.168.1.10:3100. Empty: off." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Loki token" Target="HIKIDASHI_LOKI_TOKEN" Default="" Mode="" Description="A bearer token for Loki, if it asks for one." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+</Container>

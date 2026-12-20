@@ -1,0 +1,6 @@
+{
+  "name": "Hikidashi",
+  "description": "Local-first Instagram Reel knowledge library with Android Web Share Target capture, FFmpeg media extraction, and zero-cost processing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

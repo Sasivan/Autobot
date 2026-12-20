@@ -1,0 +1,180 @@
+/* Design tokens and the few rules every page shares. Everything else lives in
+   the component that draws it.
+
+   These are the Hikidashi theme, and the defaults every theme starts from.
+   The others, in themes/, override the tokens for their data-theme on <html>
+   and add their own motion; data-scheme picks light or dark
+   (src/lib/theme.svelte.ts). */
+:root {
+  /* The brand's palette (docs/brand/README.md): paper and sumi ink, kiri wood
+     for the quieter surfaces, ai (indigo) for links and focus, and shu
+     (vermilion), the lit card in the mark, for the one thing to press. */
+  --paper: #f7f2e9;
+  --surface: #fffcf6;
+  --surface-2: #eee6d8;
+  --surface-3: #e0d4c0;
+  --field: #f0e9dc;
+  --ink: #1c1b19;
+  --ink-2: #3a3631;
+  --muted: #6b6257;
+  --rule: #e3d9c8;
+  /* --accent is for text and rings; --accent-fill is the button shu. */
+  --accent: #2b5079;
+  --accent-fill: #d13a20;
+  --accent-soft: #e2e9f1;
+  --ok: #2f6b3a;
+  --warn: #8a5d00;
+  --risk: #a3241a;
+  --on-accent: #fff;
+  --accent-fill-hover: #b3301a;
+  --brand: linear-gradient(135deg, #d13a20, #b89a74);
+  /* The mark in the top bar (Logo.svelte): each theme recolours it. */
+  --logo-card: #b89a74;
+  --logo-lit: #d13a20;
+  --logo-body: #1c1b19;
+  --logo-slot: #8a7660;
+  --logo-filter: none;
+  /* Japanese falls through to the first font that has it. Without these a
+     Windows browser draws kana in the mono labels and chips with MS Gothic. */
+  --cjk: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI",
+         "Yu Gothic", Meiryo;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, var(--cjk), monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, var(--cjk), sans-serif;
+  /* Labels and buttons, then the wordmark and headings: where a theme's
+     faces show, besides --sans for the text itself. */
+  --display: var(--sans);
+  --title: var(--display);
+
+  --radius-sm: 4px;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+
+  --topbar-h: 53px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  color-scheme: light;
+  /* The detail sheet locks page scroll; a reserved gutter keeps the grid from
+     jumping sideways when the scrollbar goes away. */
+  scrollbar-gutter: stable;
+}
+
+:root[data-scheme="dark"] {
+  --paper: #151412;
+  --surface: #1c1b19;
+  --surface-2: #2a2824;
+  --surface-3: #3a3631;
+  --field: #24221f;
+  --ink: #f3ece0;
+  --ink-2: #d8cfc0;
+  --muted: #a89a86;
+  --rule: #34302b;
+  --accent: #9dbbe0;
+  --accent-fill: #d13a20;
+  --accent-fill-hover: #e2462b;
+  --accent-soft: #1f2a37;
+  --ok: #7fbf8c;
+  --warn: #e0ae4e;
+  --risk: #ff8a7a;
+  --brand: linear-gradient(135deg, #e2462b, #d8c3a5);
+  --logo-card: #d8c3a5;
+  --logo-lit: #e2462b;
+  --logo-body: #f3ece0;
+  --logo-slot: #a89a86;
+
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+body.is-locked { overflow: hidden; }
+
+/* Japanese has no spaces to break at. Headings and short prose break between
+   phrases rather than mid-word where the browser can (Chrome); captions and
+   other people's text are left to the default. */
+:lang(ja) :is(h1, h2, h3, .empty p, .lede, .r-note) { word-break: auto-phrase; }
+
+button, input, select { font: inherit; color: inherit; }
+
+h1, h2, h3 { font-family: var(--title); }
+.btn { font-family: var(--display); }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
+
+code { font-family: var(--mono); }
+
+/* ---------- shared pieces ---------- */
+.btn {
+  padding: 7px 16px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+
+.btn:hover { background: var(--surface-3); }
+.btn.primary { background: var(--accent-fill); color: var(--on-accent); }
+.btn.primary:hover { background: var(--accent-fill-hover); }
+.btn:disabled { opacity: 0.45; cursor: default; pointer-events: none; }
+
+.hint { margin: 0; font-size: 12px; color: var(--muted); white-space: pre-line; }
+
+.mention { color: var(--accent); text-decoration: none; }
+.mention:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+.empty {
+  max-width: 54ch;
+  margin: 40px auto;
+  padding: 26px;
+  text-align: center;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+}
+
+.empty h3 { margin: 0; }
+.empty p { margin: 0; color: var(--ink-2); font-size: 14px; }
+
+.page {
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.page h1 { margin: 0 0 6px; font-size: 22px; letter-spacing: -0.01em; }
+.page .lede { margin: 0; color: var(--ink-2); font-size: 14px; max-width: 62ch; }
+.page .lede code { font-size: 12.5px; }
+
+.back { align-self: flex-start; font-size: 13px; color: var(--muted); text-decoration: none; }
+.back:hover { color: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

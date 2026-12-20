@@ -1,0 +1,1925 @@
+{
+ "about": "One row a release: search and tagging scored on the demo library by scripts/evals.py (#57). The release commit adds its row with --record; make_diagrams.py draws them in docs/eval.md.",
+ "rows": [
+  {
+   "version": "0.21.0",
+   "date": "2026-11-12",
+   "commit": "9d74e24",
+   "note": "first row: 30 demo queries, 41 labelled reels",
+   "queries": 30,
+   "search": {
+    "blended": {
+     "recall": 1.0,
+     "mrr": 1.0,
+     "ndcg": 0.995,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.992
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.98
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.25
+     }
+    },
+    "keyword": {
+     "recall": 0.712,
+     "mrr": 0.769,
+     "ndcg": 0.749,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 0.833,
+       "mrr": 1.0,
+       "ndcg": 0.942
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 0.429,
+       "mrr": 0.571,
+       "ndcg": 0.522
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 0.25,
+       "mrr": 0.25,
+       "ndcg": 0.25
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.0
+     }
+    }
+   },
+   "tagging": {
+    "model": {
+     "labelled": 36,
+     "unfit": 5,
+     "coverage": 1.0,
+     "precision": 0.921,
+     "abstained": 3
+    },
+    "hashtag": {
+     "labelled": 36,
+     "unfit": 5,
+     "coverage": 0.722,
+     "precision": 1.0,
+     "abstained": 5
+    },
+    "shown": {
+     "labelled": 36,
+     "unfit": 5,
+     "coverage": 1.0,
+     "precision": 0.921,
+     "abstained": 3
+    }
+   }
+  },
+  {
+   "version": "0.22.0",
+   "date": "2026-11-12",
+   "commit": "64240cc",
+   "note": "six more categories (#145): 2 demo reels relabelled; model tags from before them",
+   "queries": 30,
+   "search": {
+    "blended": {
+     "recall": 1.0,
+     "mrr": 1.0,
+     "ndcg": 0.995,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.992
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.98
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.25
+     }
+    },
+    "keyword": {
+     "recall": 0.712,
+     "mrr": 0.769,
+     "ndcg": 0.749,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 0.833,
+       "mrr": 1.0,
+       "ndcg": 0.942
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 0.429,
+       "mrr": 0.571,
+       "ndcg": 0.522
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 0.25,
+       "mrr": 0.25,
+       "ndcg": 0.25
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.0
+     }
+    }
+   },
+   "tagging": {
+    "model": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.974,
+     "precision": 0.921,
+     "abstained": 2
+    },
+    "hashtag": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.737,
+     "precision": 1.0,
+     "abstained": 3
+    },
+    "shown": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 1.0,
+     "precision": 0.923,
+     "abstained": 2
+    }
+   }
+  },
+  {
+   "version": "0.23.0",
+   "date": "2026-11-12",
+   "commit": "048151f",
+   "note": "",
+   "queries": 30,
+   "search": {
+    "blended": {
+     "recall": 1.0,
+     "mrr": 1.0,
+     "ndcg": 0.995,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.992
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.98
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.25
+     }
+    },
+    "keyword": {
+     "recall": 0.712,
+     "mrr": 0.769,
+     "ndcg": 0.749,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 0.833,
+       "mrr": 1.0,
+       "ndcg": 0.942
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 0.429,
+       "mrr": 0.571,
+       "ndcg": 0.522
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 0.25,
+       "mrr": 0.25,
+       "ndcg": 0.25
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.0
+     }
+    }
+   },
+   "tagging": {
+    "model": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.974,
+     "precision": 0.921,
+     "abstained": 2
+    },
+    "hashtag": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.737,
+     "precision": 1.0,
+     "abstained": 3
+    },
+    "shown": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 1.0,
+     "precision": 0.923,
+     "abstained": 2
+    }
+   }
+  },
+  {
+   "version": "0.24.0",
+   "date": "2026-11-13",
+   "commit": "8bc66ab",
+   "note": "",
+   "queries": 30,
+   "search": {
+    "blended": {
+     "recall": 1.0,
+     "mrr": 1.0,
+     "ndcg": 0.995,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.992
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.98
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.25
+     }
+    },
+    "keyword": {
+     "recall": 0.712,
+     "mrr": 0.769,
+     "ndcg": 0.749,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 0.833,
+       "mrr": 1.0,
+       "ndcg": 0.942
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 0.429,
+       "mrr": 0.571,
+       "ndcg": 0.522
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 0.25,
+       "mrr": 0.25,
+       "ndcg": 0.25
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.0
+     }
+    }
+   },
+   "tagging": {
+    "model": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.974,
+     "precision": 0.921,
+     "abstained": 2
+    },
+    "hashtag": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.737,
+     "precision": 1.0,
+     "abstained": 3
+    },
+    "shown": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 1.0,
+     "precision": 0.923,
+     "abstained": 2
+    }
+   }
+  },
+  {
+   "version": "0.24.1",
+   "date": "2026-11-13",
+   "commit": "12173b3",
+   "note": "",
+   "queries": 30,
+   "search": {
+    "blended": {
+     "recall": 1.0,
+     "mrr": 1.0,
+     "ndcg": 0.995,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.992
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.98
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.25
+     }
+    },
+    "keyword": {
+     "recall": 0.712,
+     "mrr": 0.769,
+     "ndcg": 0.749,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 0.833,
+       "mrr": 1.0,
+       "ndcg": 0.942
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 0.429,
+       "mrr": 0.571,
+       "ndcg": 0.522
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 0.25,
+       "mrr": 0.25,
+       "ndcg": 0.25
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.0
+     }
+    }
+   },
+   "tagging": {
+    "model": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.974,
+     "precision": 0.921,
+     "abstained": 2
+    },
+    "hashtag": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.737,
+     "precision": 1.0,
+     "abstained": 3
+    },
+    "shown": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 1.0,
+     "precision": 0.923,
+     "abstained": 2
+    }
+   }
+  },
+  {
+   "version": "0.25.0",
+   "date": "2026-11-13",
+   "commit": "196f2a8",
+   "note": "",
+   "queries": 30,
+   "search": {
+    "blended": {
+     "recall": 1.0,
+     "mrr": 1.0,
+     "ndcg": 0.995,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.992
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.98
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.25
+     }
+    },
+    "keyword": {
+     "recall": 0.712,
+     "mrr": 0.769,
+     "ndcg": 0.749,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 0.833,
+       "mrr": 1.0,
+       "ndcg": 0.942
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 0.429,
+       "mrr": 0.571,
+       "ndcg": 0.522
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 0.25,
+       "mrr": 0.25,
+       "ndcg": 0.25
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.0
+     }
+    }
+   },
+   "tagging": {
+    "model": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.974,
+     "precision": 0.921,
+     "abstained": 2
+    },
+    "hashtag": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.737,
+     "precision": 1.0,
+     "abstained": 3
+    },
+    "shown": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 1.0,
+     "precision": 0.923,
+     "abstained": 2
+    }
+   }
+  },
+  {
+   "version": "0.26.0",
+   "date": "2026-11-13",
+   "commit": "cac1bb3",
+   "note": "",
+   "queries": 30,
+   "search": {
+    "blended": {
+     "recall": 1.0,
+     "mrr": 1.0,
+     "ndcg": 0.995,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.992
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.98
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.25
+     }
+    },
+    "keyword": {
+     "recall": 0.712,
+     "mrr": 0.769,
+     "ndcg": 0.749,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 0.833,
+       "mrr": 1.0,
+       "ndcg": 0.942
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 0.429,
+       "mrr": 0.571,
+       "ndcg": 0.522
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 0.25,
+       "mrr": 0.25,
+       "ndcg": 0.25
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.0
+     }
+    }
+   },
+   "tagging": {
+    "model": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.974,
+     "precision": 0.921,
+     "abstained": 2
+    },
+    "hashtag": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.737,
+     "precision": 1.0,
+     "abstained": 3
+    },
+    "shown": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 1.0,
+     "precision": 0.923,
+     "abstained": 2
+    }
+   }
+  },
+  {
+   "version": "0.27.0",
+   "date": "2026-11-14",
+   "commit": "3b5a471",
+   "note": "",
+   "queries": 30,
+   "search": {
+    "blended": {
+     "recall": 1.0,
+     "mrr": 1.0,
+     "ndcg": 0.995,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.992
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.98
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.25
+     }
+    },
+    "keyword": {
+     "recall": 0.712,
+     "mrr": 0.769,
+     "ndcg": 0.749,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 0.833,
+       "mrr": 1.0,
+       "ndcg": 0.942
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 0.429,
+       "mrr": 0.571,
+       "ndcg": 0.522
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 0.25,
+       "mrr": 0.25,
+       "ndcg": 0.25
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.0
+     }
+    }
+   },
+   "tagging": {
+    "model": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.974,
+     "precision": 0.921,
+     "abstained": 2
+    },
+    "hashtag": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.737,
+     "precision": 1.0,
+     "abstained": 3
+    },
+    "shown": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 1.0,
+     "precision": 0.923,
+     "abstained": 2
+    }
+   }
+  },
+  {
+   "version": "0.27.1",
+   "date": "2026-12-04",
+   "commit": "012aea8",
+   "note": "",
+   "queries": 30,
+   "search": {
+    "blended": {
+     "recall": 1.0,
+     "mrr": 1.0,
+     "ndcg": 0.995,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.992
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.98
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.25
+     }
+    },
+    "keyword": {
+     "recall": 0.712,
+     "mrr": 0.769,
+     "ndcg": 0.749,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 0.833,
+       "mrr": 1.0,
+       "ndcg": 0.942
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 0.429,
+       "mrr": 0.571,
+       "ndcg": 0.522
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 0.25,
+       "mrr": 0.25,
+       "ndcg": 0.25
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.0
+     }
+    }
+   },
+   "tagging": {
+    "model": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.974,
+     "precision": 0.921,
+     "abstained": 2
+    },
+    "hashtag": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.737,
+     "precision": 1.0,
+     "abstained": 3
+    },
+    "shown": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 1.0,
+     "precision": 0.923,
+     "abstained": 2
+    }
+   }
+  },
+  {
+   "version": "0.27.2",
+   "date": "2026-12-04",
+   "commit": "5303a92",
+   "note": "",
+   "queries": 30,
+   "search": {
+    "blended": {
+     "recall": 1.0,
+     "mrr": 1.0,
+     "ndcg": 0.995,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.992
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.98
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.25
+     }
+    },
+    "keyword": {
+     "recall": 0.712,
+     "mrr": 0.769,
+     "ndcg": 0.749,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 0.833,
+       "mrr": 1.0,
+       "ndcg": 0.942
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 0.429,
+       "mrr": 0.571,
+       "ndcg": 0.522
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 0.25,
+       "mrr": 0.25,
+       "ndcg": 0.25
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.0
+     }
+    }
+   },
+   "tagging": {
+    "model": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.974,
+     "precision": 0.921,
+     "abstained": 2
+    },
+    "hashtag": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.737,
+     "precision": 1.0,
+     "abstained": 3
+    },
+    "shown": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 1.0,
+     "precision": 0.923,
+     "abstained": 2
+    }
+   }
+  },
+  {
+   "version": "0.27.3",
+   "date": "2026-12-05",
+   "commit": "a7b9955",
+   "note": "",
+   "queries": 30,
+   "search": {
+    "blended": {
+     "recall": 1.0,
+     "mrr": 1.0,
+     "ndcg": 0.995,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.992
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.98
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.25
+     }
+    },
+    "keyword": {
+     "recall": 0.712,
+     "mrr": 0.769,
+     "ndcg": 0.749,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 0.833,
+       "mrr": 1.0,
+       "ndcg": 0.942
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 0.429,
+       "mrr": 0.571,
+       "ndcg": 0.522
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 0.25,
+       "mrr": 0.25,
+       "ndcg": 0.25
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.0
+     }
+    }
+   },
+   "tagging": {
+    "model": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.974,
+     "precision": 0.921,
+     "abstained": 2
+    },
+    "hashtag": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.737,
+     "precision": 1.0,
+     "abstained": 3
+    },
+    "shown": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 1.0,
+     "precision": 0.923,
+     "abstained": 2
+    }
+   }
+  },
+  {
+   "version": "0.27.4",
+   "date": "2026-12-05",
+   "commit": "7fe7a3e",
+   "note": "",
+   "queries": 30,
+   "search": {
+    "blended": {
+     "recall": 1.0,
+     "mrr": 1.0,
+     "ndcg": 0.995,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.992
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.98
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.25
+     }
+    },
+    "keyword": {
+     "recall": 0.712,
+     "mrr": 0.769,
+     "ndcg": 0.749,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 0.833,
+       "mrr": 1.0,
+       "ndcg": 0.942
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 0.429,
+       "mrr": 0.571,
+       "ndcg": 0.522
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 0.25,
+       "mrr": 0.25,
+       "ndcg": 0.25
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.0
+     }
+    }
+   },
+   "tagging": {
+    "model": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.974,
+     "precision": 0.921,
+     "abstained": 2
+    },
+    "hashtag": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.737,
+     "precision": 1.0,
+     "abstained": 3
+    },
+    "shown": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 1.0,
+     "precision": 0.923,
+     "abstained": 2
+    }
+   }
+  },
+  {
+   "version": "0.28.0",
+   "date": "2026-12-07",
+   "commit": "147ddfb",
+   "note": "",
+   "queries": 30,
+   "search": {
+    "blended": {
+     "recall": 1.0,
+     "mrr": 1.0,
+     "ndcg": 0.995,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.992
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.98
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.25
+     }
+    },
+    "keyword": {
+     "recall": 0.712,
+     "mrr": 0.769,
+     "ndcg": 0.749,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 0.833,
+       "mrr": 1.0,
+       "ndcg": 0.942
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 0.429,
+       "mrr": 0.571,
+       "ndcg": 0.522
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 0.25,
+       "mrr": 0.25,
+       "ndcg": 0.25
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.0
+     }
+    }
+   },
+   "tagging": {
+    "model": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.974,
+     "precision": 0.921,
+     "abstained": 2
+    },
+    "hashtag": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.737,
+     "precision": 1.0,
+     "abstained": 3
+    },
+    "shown": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 1.0,
+     "precision": 0.923,
+     "abstained": 2
+    }
+   }
+  },
+  {
+   "version": "0.28.1",
+   "date": "2026-12-07",
+   "commit": "4124b5f",
+   "note": "",
+   "queries": 30,
+   "search": {
+    "blended": {
+     "recall": 1.0,
+     "mrr": 1.0,
+     "ndcg": 0.995,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.992
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.98
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.25
+     }
+    },
+    "keyword": {
+     "recall": 0.712,
+     "mrr": 0.769,
+     "ndcg": 0.749,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 0.833,
+       "mrr": 1.0,
+       "ndcg": 0.942
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 0.429,
+       "mrr": 0.571,
+       "ndcg": 0.522
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 0.25,
+       "mrr": 0.25,
+       "ndcg": 0.25
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.0
+     }
+    }
+   },
+   "tagging": {
+    "model": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.974,
+     "precision": 0.921,
+     "abstained": 2
+    },
+    "hashtag": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.737,
+     "precision": 1.0,
+     "abstained": 3
+    },
+    "shown": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 1.0,
+     "precision": 0.923,
+     "abstained": 2
+    }
+   }
+  },
+  {
+   "version": "0.29.0",
+   "date": "2026-12-14",
+   "commit": "78bc0c0",
+   "note": "",
+   "queries": 30,
+   "search": {
+    "blended": {
+     "recall": 1.0,
+     "mrr": 1.0,
+     "ndcg": 0.995,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.992
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 0.98
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.25
+     }
+    },
+    "keyword": {
+     "recall": 0.712,
+     "mrr": 0.769,
+     "ndcg": 0.749,
+     "kinds": {
+      "keyword": {
+       "n": 3,
+       "recall": 0.833,
+       "mrr": 1.0,
+       "ndcg": 0.942
+      },
+      "non-english": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "paraphrase": {
+       "n": 7,
+       "recall": 0.429,
+       "mrr": 0.571,
+       "ndcg": 0.522
+      },
+      "phrase": {
+       "n": 3,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      },
+      "place": {
+       "n": 4,
+       "recall": 0.25,
+       "mrr": 0.25,
+       "ndcg": 0.25
+      },
+      "voiceover": {
+       "n": 6,
+       "recall": 1.0,
+       "mrr": 1.0,
+       "ndcg": 1.0
+      }
+     },
+     "negatives": {
+      "n": 4,
+      "quiet": 4,
+      "mean_hits": 0.0
+     }
+    }
+   },
+   "tagging": {
+    "model": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.974,
+     "precision": 0.921,
+     "abstained": 2
+    },
+    "hashtag": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 0.737,
+     "precision": 1.0,
+     "abstained": 3
+    },
+    "shown": {
+     "labelled": 38,
+     "unfit": 3,
+     "coverage": 1.0,
+     "precision": 0.923,
+     "abstained": 2
+    }
+   }
+  }
+ ]
+}

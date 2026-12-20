@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="%sveltekit.assets%/favicon.ico" sizes="48x48">
+<link rel="icon" href="%sveltekit.assets%/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="%sveltekit.assets%/apple-touch-icon.png">
+<link rel="manifest" href="%sveltekit.assets%/manifest.webmanifest">
+<!-- The phone's status and nav bars; theme.svelte.ts sets it to the page colour. -->
+<meta name="theme-color" content="#f7f2e9">
+<script>
+  /* The saved theme, mode and pixel art, before the first paint;
+     src/lib/theme.svelte.ts takes over from here and uses the same keys. */
+  (function () {
+    var theme = "hikidashi", mode = "system", pixel = "off";
+    try {
+      theme = localStorage.getItem("theme") || theme;
+      if (theme === "retrowave") theme = "synthwave";   // its name before 0.27.2
+      // Before 0.19.0 the default was "instagram"; theme.svelte.ts does the same.
+      if (!/^(hikidashi|cyberpunk|synthwave|retrofuture)$/.test(theme)) theme = "hikidashi";
+      mode = localStorage.getItem("mode") || mode;
+      pixel = localStorage.getItem("pixel") || pixel;
+    } catch (e) {}
+    if (mode !== "light" && mode !== "dark")
+      mode = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.scheme = mode;
+    if (pixel === "on") document.documentElement.dataset.pixel = "on";
+  })();
+</script>
+<title>Hikidashi</title>
+%sveltekit.head%
+</head>
+<body data-sveltekit-preload-data="hover">
+<div style="display: contents">%sveltekit.body%</div>
+</body>
+</html>
