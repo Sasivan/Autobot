@@ -1,21 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
-  AudioLines,
   CheckCircle2,
-  Compass,
   ExternalLink,
-  FileSearch,
-  GitBranch,
   HardDriveUpload,
-  Inbox,
-  Layers,
   Link2,
   Loader2,
+  Menu,
   RefreshCw,
   Search,
-  Share2,
-  ShieldCheck,
   SlidersHorizontal,
   VideoOff,
   X,
@@ -31,6 +24,22 @@ import { ShareView } from './components/ShareView';
 import { SourceTypesView } from './components/SourceTypesView';
 import { StagesView } from './components/StagesView';
 import { StatusBadge } from './components/StatusBadge';
+import { VisualLabView } from './components/VisualLabView';
+import { WebLabView } from './components/WebLabView';
+import { RepoDocLabView } from './components/RepoDocLabView';
+import { UnderstandingLabView } from './components/UnderstandingLabView';
+import { PipelineLabView } from './components/PipelineLabView';
+import { ErrorObservatoryView } from './components/ErrorObservatoryView';
+import { DiscoveryLabView } from './components/DiscoveryLabView';
+import { EntityLabView } from './components/EntityLabView';
+import { ImplicitLabView } from './components/ImplicitLabView';
+import { ResourceClassificationLabView } from './components/ResourceClassificationLabView';
+import { ResourceRegistryLabView } from './components/ResourceRegistryLabView';
+import { EvidenceLabView } from './components/EvidenceLabView';
+import { ResourceManagementLabView } from './components/ResourceManagementLabView';
+import { ResearchLabView } from './components/ResearchLabView';
+import { RelationshipLabView } from './components/RelationshipLabView';
+import { AppSidebar, getActivePageLabel } from './components/AppSidebar';
 import {
   enqueueOfflineShare,
   formatDate,
@@ -53,7 +62,7 @@ import {
 } from './types';
 
 function parseRoute(pathname: string): {
-  view: 'library' | 'capture' | 'sources' | 'metadata' | 'media-lab' | 'share' | 'detail' | 'resources' | 'stages';
+  view: 'library' | 'capture' | 'sources' | 'metadata' | 'media-lab' | 'visual-lab' | 'web-lab' | 'repo-doc-lab' | 'understanding-lab' | 'pipeline-lab' | 'error-observatory' | 'discovery-lab' | 'entity-lab' | 'implicit-lab' | 'classification-lab' | 'registry-lab' | 'evidence-lab' | 'management-lab' | 'research-lab' | 'relationship-lab' | 'share' | 'detail' | 'resources' | 'stages';
   shortcode?: string;
   resourceId?: number;
 } {
@@ -68,6 +77,21 @@ function parseRoute(pathname: string): {
   }
   if (pathname === '/metadata' || pathname === '/metadata/') return { view: 'metadata' };
   if (pathname === '/media-lab' || pathname === '/media-lab/') return { view: 'media-lab' };
+  if (pathname === '/visual-lab' || pathname === '/visual-lab/') return { view: 'visual-lab' };
+  if (pathname === '/web-lab' || pathname === '/web-lab/') return { view: 'web-lab' };
+  if (pathname === '/repo-doc-lab' || pathname === '/repo-doc-lab/') return { view: 'repo-doc-lab' };
+  if (pathname === '/understanding-lab' || pathname === '/understanding-lab/') return { view: 'understanding-lab' };
+  if (pathname === '/pipeline-lab' || pathname === '/pipeline-lab/') return { view: 'pipeline-lab' };
+  if (pathname === '/error-observatory' || pathname === '/error-observatory/') return { view: 'error-observatory' };
+  if (pathname === '/discovery-lab' || pathname === '/discovery-lab/') return { view: 'discovery-lab' };
+  if (pathname === '/entity-lab' || pathname === '/entity-lab/') return { view: 'entity-lab' };
+  if (pathname === '/implicit-lab' || pathname === '/implicit-lab/') return { view: 'implicit-lab' };
+  if (pathname === '/classification-lab' || pathname === '/classification-lab/') return { view: 'classification-lab' };
+  if (pathname === '/registry-lab' || pathname === '/registry-lab/') return { view: 'registry-lab' };
+  if (pathname === '/evidence-lab' || pathname === '/evidence-lab/') return { view: 'evidence-lab' };
+  if (pathname === '/management-lab' || pathname === '/management-lab/') return { view: 'management-lab' };
+  if (pathname === '/research-lab' || pathname === '/research-lab/') return { view: 'research-lab' };
+  if (pathname === '/relationship-lab' || pathname === '/relationship-lab/') return { view: 'relationship-lab' };
   if (pathname === '/share' || pathname === '/share/') return { view: 'share' };
   if (pathname === '/stages' || pathname === '/stages/') return { view: 'stages' };
   const resDetail = pathname.match(/^\/resources\/(\d+)\/?$/);
@@ -91,6 +115,7 @@ export default function App() {
   const [tags, setTags] = useState<Facet[]>([]);
   const [collections, setCollections] = useState<Facet[]>([]);
   const [showEnv, setShowEnv] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   // Filters
   const [q, setQ] = useState('');
@@ -421,126 +446,64 @@ export default function App() {
 
   const hasFilters = Boolean(q || tagFilter || collectionFilter || stateFilter);
 
-  return (
-    <div className="min-h-screen bg-[#151412] text-[#f4f1ec]">
-      {/* Persistent Top Navigation */}
-      <header className="sticky top-0 z-40 border-b border-[#332f29]/80 bg-[#151412]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-3 sm:gap-3 sm:px-4">
-          <button
-            type="button"
-            onClick={() => navigate('/')}
-            className="flex shrink-0 items-center gap-2.5 text-left"
-          >
-            <img src="/icon.svg" alt="Hikidashi" className="h-7 w-7 rounded-lg" />
-            <div className="hidden sm:block">
-              <div className="text-sm font-bold tracking-tight text-[#f4f1ec]">Hikidashi</div>
-              <div className="text-[10px] text-[#847d73]">
-                Instagram Reel Knowledge Library · Local-first
-              </div>
-            </div>
-          </button>
+  const activePageMeta = getActivePageLabel(route.view);
 
-          <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+  return (
+    <div className="flex min-h-screen bg-[#151412] text-[#f4f1ec]">
+      <a
+        href="#main-content"
+        className="sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[80] focus:not-sr-only focus:rounded-lg focus:bg-[#e87a3d] focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-[#151412] focus:outline-none"
+      >
+        Skip to content
+      </a>
+
+      {/* Collapsible Left Sidebar + Mobile Drawer */}
+      <AppSidebar
+        activeView={route.view}
+        onNavigate={navigate}
+        onToggleHealth={() => {
+          const next = !showEnv;
+          setShowEnv(next);
+          if (next) void checkHealth(true);
+        }}
+        healthOpen={showEnv}
+        mobileOpen={mobileNavOpen}
+        onMobileOpenChange={setMobileNavOpen}
+      />
+
+      {/* Right Shell Column */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Minimal Contextual Top Bar */}
+        <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[#2b2722] bg-[#151412]/90 px-3 backdrop-blur-md sm:px-5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open navigation menu"
+              aria-expanded={mobileNavOpen}
+              className="inline-flex shrink-0 items-center justify-center rounded-lg border border-[#332f29] bg-[#1d1b18] p-2 text-[#f4f1ec] transition hover:border-[#e87a3d]/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e87a3d]/70 lg:hidden"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
             <button
               type="button"
               onClick={() => navigate('/')}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-medium transition sm:px-2.5 ${
-                route.view === 'library' || route.view === 'detail'
-                  ? 'border-[#e87a3d] bg-[#e87a3d]/15 text-[#e87a3d]'
-                  : 'border-[#332f29] bg-[#1d1b18] text-[#b9b2a7] hover:border-[#e87a3d]/60 hover:text-[#f4f1ec]'
-              }`}
-              title="Open Reel Library"
+              className="flex shrink-0 items-center lg:hidden"
+              aria-label="Hikidashi Home"
             >
-              <Layers className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Library</span>
+              <img src="/icon.svg" alt="" className="h-6 w-6 rounded-md" />
             </button>
-            <button
-              type="button"
-              onClick={() => navigate('/capture')}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-medium transition sm:px-2.5 ${
-                route.view === 'capture'
-                  ? 'border-[#e87a3d] bg-[#e87a3d]/15 text-[#e87a3d]'
-                  : 'border-[#332f29] bg-[#1d1b18] text-[#b9b2a7] hover:border-[#e87a3d]/60 hover:text-[#f4f1ec]'
-              }`}
-              title="Open Stage 1A Universal Capture verification tab"
-            >
-              <Inbox className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Capture</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/sources')}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-medium transition sm:px-2.5 ${
-                route.view === 'sources'
-                  ? 'border-[#e87a3d] bg-[#e87a3d]/15 text-[#e87a3d]'
-                  : 'border-[#332f29] bg-[#1d1b18] text-[#b9b2a7] hover:border-[#e87a3d]/60 hover:text-[#f4f1ec]'
-              }`}
-              title="Open Stage 1B Source Types verification tab"
-            >
-              <GitBranch className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Sources</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/metadata')}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-medium transition sm:px-2.5 ${
-                route.view === 'metadata'
-                  ? 'border-[#e87a3d] bg-[#e87a3d]/15 text-[#e87a3d]'
-                  : 'border-[#332f29] bg-[#1d1b18] text-[#b9b2a7] hover:border-[#e87a3d]/60 hover:text-[#f4f1ec]'
-              }`}
-              title="Open Stage 1C Metadata verification tab"
-            >
-              <FileSearch className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Metadata</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/media-lab')}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-medium transition sm:px-2.5 ${
-                route.view === 'media-lab'
-                  ? 'border-[#e87a3d] bg-[#e87a3d]/15 text-[#e87a3d]'
-                  : 'border-[#332f29] bg-[#1d1b18] text-[#b9b2a7] hover:border-[#e87a3d]/60 hover:text-[#f4f1ec]'
-              }`}
-              title="Open Stage 1D Media Lab verification tab"
-            >
-              <AudioLines className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Media Lab</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/resources')}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-medium transition sm:px-2.5 ${
-                route.view === 'resources'
-                  ? 'border-[#e87a3d] bg-[#e87a3d]/15 text-[#e87a3d]'
-                  : 'border-[#332f29] bg-[#1d1b18] text-[#b9b2a7] hover:border-[#e87a3d]/60 hover:text-[#f4f1ec]'
-              }`}
-              title="Open canonical Resource Library"
-            >
-              <Compass className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Resources</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/stages')}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-medium transition sm:px-2.5 ${
-                route.view === 'stages'
-                  ? 'border-[#e87a3d] bg-[#e87a3d]/15 text-[#e87a3d]'
-                  : 'border-[#332f29] bg-[#1d1b18] text-[#b9b2a7] hover:border-[#e87a3d]/60 hover:text-[#f4f1ec]'
-              }`}
-              title="Open Development Stages Dashboard"
-            >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Stages</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/share?text=' + encodeURIComponent(''))}
-              className="hidden shrink-0 items-center gap-1.5 rounded-lg border border-[#332f29] bg-[#1d1b18] px-2.5 py-1.5 text-xs font-medium text-[#b9b2a7] hover:border-[#e87a3d]/60 hover:text-[#f4f1ec] md:inline-flex"
-              title="Preview Android Share Target receiver"
-            >
-              <Share2 className="h-3.5 w-3.5" />
-              Share Target
-            </button>
+            <div className="min-w-0">
+              <div className="truncate text-[10px] font-medium uppercase tracking-wider text-[#847d73]">
+                {activePageMeta.section}
+              </div>
+              <div className="truncate text-sm font-semibold text-[#f4f1ec]">
+                {activePageMeta.label}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => {
@@ -548,15 +511,22 @@ export default function App() {
                 setShowEnv(next);
                 if (next) void checkHealth(true);
               }}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#332f29] bg-[#1d1b18] px-2 py-1.5 text-xs font-medium text-[#b9b2a7] hover:border-[#e87a3d]/60 hover:text-[#f4f1ec] sm:px-2.5"
+              aria-expanded={showEnv}
+              title="Local Tools & Health Diagnostics"
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e87a3d]/70 ${
+                showEnv
+                  ? 'border-[#e87a3d] bg-[#e87a3d]/15 text-[#e87a3d]'
+                  : 'border-[#332f29] bg-[#1d1b18] text-[#b9b2a7] hover:border-[#e87a3d]/60 hover:text-[#f4f1ec]'
+              }`}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Local Tools</span>
+              <span className="hidden sm:inline">Health</span>
             </button>
-            <PWAInstallButton />
+            <div className="lg:hidden">
+              <PWAInstallButton />
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
 
       {/* Honest Health Warning Banner (only shown if backend/health actually fails) */}
       {healthError && (
@@ -728,7 +698,7 @@ export default function App() {
       )}
 
       {/* Main Content Router */}
-      <main>
+      <main id="main-content" className="min-w-0 flex-1">
         {route.view === 'capture' ? (
           <CaptureView
             onOpenReel={(sc) => navigate(`/item/${encodeURIComponent(sc)}`)}
@@ -747,6 +717,75 @@ export default function App() {
           <MediaLabView
             onOpenReel={(sc) => navigate(`/item/${encodeURIComponent(sc)}`)}
             onOpenCapture={() => navigate('/capture')}
+          />
+        ) : route.view === 'visual-lab' ? (
+          <VisualLabView
+            onOpenReel={(sc) => navigate(`/item/${encodeURIComponent(sc)}`)}
+            onOpenCapture={() => navigate('/capture')}
+          />
+        ) : route.view === 'web-lab' ? (
+          <WebLabView
+            onOpenReel={(sc) => navigate(`/item/${encodeURIComponent(sc)}`)}
+            onOpenCapture={() => navigate('/capture')}
+          />
+        ) : route.view === 'repo-doc-lab' ? (
+          <RepoDocLabView
+            onOpenReel={(sc) => navigate(`/item/${encodeURIComponent(sc)}`)}
+            onOpenCapture={() => navigate('/capture')}
+          />
+        ) : route.view === 'understanding-lab' ? (
+          <UnderstandingLabView
+            onOpenReel={(sc) => navigate(`/item/${encodeURIComponent(sc)}`)}
+            onOpenCapture={() => navigate('/capture')}
+          />
+        ) : route.view === 'pipeline-lab' ? (
+          <PipelineLabView
+            onOpenReel={(sc) => navigate(`/item/${encodeURIComponent(sc)}`)}
+            onOpenCapture={() => navigate('/capture')}
+          />
+        ) : route.view === 'error-observatory' ? (
+          <ErrorObservatoryView />
+        ) : route.view === 'discovery-lab' ? (
+          <DiscoveryLabView
+            onOpenReel={(sc) => navigate(`/item/${encodeURIComponent(sc)}`)}
+            onOpenCapture={() => navigate('/capture')}
+          />
+        ) : route.view === 'entity-lab' ? (
+          <EntityLabView
+            onOpenReel={(sc) => navigate(`/item/${encodeURIComponent(sc)}`)}
+            onOpenCapture={() => navigate('/capture')}
+          />
+        ) : route.view === 'implicit-lab' ? (
+          <ImplicitLabView
+            onOpenReel={(sc) => navigate(`/item/${encodeURIComponent(sc)}`)}
+            onOpenCapture={() => navigate('/capture')}
+          />
+        ) : route.view === 'classification-lab' ? (
+          <ResourceClassificationLabView
+            onOpenReel={(sc) => navigate(`/item/${encodeURIComponent(sc)}`)}
+            onOpenCapture={() => navigate('/capture')}
+          />
+        ) : route.view === 'registry-lab' ? (
+          <ResourceRegistryLabView
+            onOpenReel={(sc) => navigate(`/item/${encodeURIComponent(sc)}`)}
+            onOpenCapture={() => navigate('/capture')}
+          />
+        ) : route.view === 'evidence-lab' ? (
+          <EvidenceLabView
+            onOpenReel={(sc) => navigate(`/item/${encodeURIComponent(sc)}`)}
+            onOpenCapture={() => navigate('/capture')}
+          />
+        ) : route.view === 'management-lab' ? (
+          <ResourceManagementLabView
+            onOpenReel={(sc) => navigate(`/item/${encodeURIComponent(sc)}`)}
+          />
+        ) : route.view === 'research-lab' ? (
+          <ResearchLabView
+            initialTab={new URLSearchParams(searchQuery).get('tab') || '3a'}
+          />
+        ) : route.view === 'relationship-lab' ? (
+          <RelationshipLabView
+            initialTab={new URLSearchParams(searchQuery).get('tab') || '4a'}
           />
         ) : route.view === 'share' ? (
           <ShareView
@@ -1038,6 +1077,7 @@ export default function App() {
           </div>
         )}
       </main>
+      </div>
 
       <OfflineIndicator queuedCount={queuedCount} />
     </div>

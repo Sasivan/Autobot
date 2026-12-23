@@ -249,21 +249,40 @@ export function readWavFloat32(filePath: string): { samples: Float32Array; sampl
     const id = buf.toString('ascii', offset, offset + 4);
     const size = buf.readUInt32LE(offset + 4);
     if (id === 'fmt ') {
+      if (offset + 24 > buf.length) {
+        throw new Error('Corrupted WAV fmt chunk (truncated header).');
+      }
       audioFormat = buf.readUInt16LE(offset + 8);
       numChannels = buf.readUInt16LE(offset + 10);
       sampleRate = buf.readUInt32LE(offset + 12);
       bitsPerSample = buf.readUInt16LE(offset + 22);
+      if (numChannels <= 0 || numChannels > 16) {
+        throw new Error(`Corrupted WAV header: invalid channel count (${numChannels}).`);
+      }
+      if (![8, 16, 32].includes(bitsPerSample)) {
+        throw new Error(`Unsupported WAV bit depth (${bitsPerSample}-bit).`);
+      }
+      if (sampleRate <= 0 || sampleRate > 384000) {
+        throw new Error(`Corrupted WAV header: invalid sample rate (${sampleRate} Hz).`);
+      }
     } else if (id === 'data') {
       const start = offset + 8;
       const end = Math.min(start + size, buf.length);
+      if (end <= start) {
+        throw new Error('WAV file contains empty audio data chunk.');
+      }
       const bytesPerSample = bitsPerSample / 8;
       const frameCount = Math.floor((end - start) / (bytesPerSample * numChannels));
+      if (!Number.isFinite(frameCount) || frameCount <= 0) {
+        throw new Error('WAV file contains no decodable audio frames.');
+      }
       const samples = new Float32Array(frameCount);
 
       for (let i = 0; i < frameCount; i++) {
         let sum = 0;
         for (let ch = 0; ch < numChannels; ch++) {
           const pos = start + (i * numChannels + ch) * bytesPerSample;
+          if (pos + bytesPerSample > buf.length) break;
           if (audioFormat === 3 && bitsPerSample === 32) {
             sum += buf.readFloatLE(pos);
           } else if (bitsPerSample === 16) {
@@ -278,7 +297,11 @@ export function readWavFloat32(filePath: string): { samples: Float32Array; sampl
       }
       return { samples, sampleRate };
     }
-    offset += 8 + size + (size % 2);
+    const step = 8 + size + (size % 2);
+    if (step <= 0 || offset + step <= offset) {
+      throw new Error('Corrupted WAV chunk offset detected.');
+    }
+    offset += step;
   }
   throw new Error('WAV file contains no audio data chunk.');
 }
@@ -385,6 +408,47 @@ export async function runOcrOnFrames(mediaDir: string, frames: FrameInput[]): Pr
   };
 }
 
+export async function runOcrOnFile(filePath: string): Promise<{
+  text: string;
+  lines: string[];
+  urls: string[];
+  confidence: number | null;
+  engine: string;
+  duration_ms: number;
+}> {
+  const t0 = Date.now();
+  const engine = `tesseract.js v${tesseractVersionCache || readPkgVersion('tesseract.js') || '7'} (WASM)`;
+  if (!fs.existsSync(filePath)) {
+    throw new Error(`OCR input file not found: ${path.basename(filePath)}`);
+  }
+  const st = fs.statSync(filePath);
+  if (st.size === 0) {
+    throw new Error(`OCR input file is empty (zero bytes): ${path.basename(filePath)}`);
+  }
+  if (!cachedTesseract) {
+    cachedTesseract = await createWorker('eng', 1, { cachePath: TESS_CACHE_DIR });
+  }
+  const { data } = await cachedTesseract.recognize(filePath);
+  const lines = (data.text || '')
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter((line) => line.length >= 2);
+  const text = lines.join('\n');
+  const flat = lines.join(' ');
+  const urls = Array.from(new Set(flat.match(URL_RE) || []));
+  const rawConf = typeof data.confidence === 'number' && Number.isFinite(data.confidence)
+    ? Math.round(data.confidence * 10) / 10
+    : null;
+  return {
+    text,
+    lines,
+    urls,
+    confidence: rawConf,
+    engine,
+    duration_ms: Date.now() - t0,
+  };
+}
+
 function extractKeywords(text: string): string[] {
   const counts = new Map<string, number>();
   for (const raw of text.toLowerCase().match(/[a-z][a-z0-9_-]{3,}/g) || []) {
@@ -437,8 +501,16 @@ export async function runLocalSummary(params: {
       if (resp.ok) {
         const data = (await resp.json()) as { response?: string };
         const raw = String(data.response || '').trim();
-        const parsed = raw.startsWith('{') ? (JSON.parse(raw) as Record<string, unknown>) : { brief_summary: raw };
+        let parsed: Record<string, unknown>;
+        try {
+          parsed = raw.startsWith('{') ? (JSON.parse(raw) as Record<string, unknown>) : { brief_summary: raw };
+        } catch (parseErr) {
+          throw new Error(`Malformed JSON from local Ollama model (${parseErr instanceof Error ? parseErr.message : String(parseErr)})`);
+        }
         const brief = String(parsed.brief_summary || raw).trim().slice(0, 500);
+        if (!brief) {
+          throw new Error('Local Ollama returned an empty summary response.');
+        }
         const keywords = Array.isArray(parsed.keywords)
           ? parsed.keywords.map((k) => String(k)).filter(Boolean).slice(0, 12)
           : extractKeywords(combined);

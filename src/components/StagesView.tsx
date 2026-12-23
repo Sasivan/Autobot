@@ -196,9 +196,9 @@ export const StagesView: React.FC = () => {
       )}
 
       {data && (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
           {/* Left: Stage Cards + Expandable Substages */}
-          <div className="space-y-3">
+          <div className="min-w-0 space-y-3">
             {data.stages.map((stage) => {
               const isOpen = expandedStage === stage.number;
               const isPlanned = stage.implementation_status === 'Planned';
@@ -221,8 +221,8 @@ export const StagesView: React.FC = () => {
                     }}
                     className="w-full p-4 text-left"
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1">
+                    <div className="flex flex-col items-start gap-2.5 sm:flex-row sm:justify-between sm:gap-3">
+                      <div className="w-full min-w-0 sm:flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           {isOpen ? (
                             <ChevronDown className="h-4 w-4 shrink-0 text-[#e87a3d]" />
@@ -351,7 +351,7 @@ export const StagesView: React.FC = () => {
           </div>
 
           {/* Right: Selected Substage Detail & Live Evidence */}
-          <aside className="lg:sticky lg:top-20 lg:self-start">
+          <aside className="min-w-0 lg:sticky lg:top-20 lg:self-start">
             {selectedSubstage ? (
               <div className="space-y-4 rounded-2xl border border-[#332f29] bg-[#1d1b18] p-5 text-xs">
                 <div className="flex items-start justify-between gap-3">
@@ -421,17 +421,17 @@ export const StagesView: React.FC = () => {
                     </p>
                   )}
                   {selectedSubstage.verification.evidence.length > 0 && (
-                    <ul className="mt-2.5 space-y-1 border-t border-[#332f29]/70 pt-2 font-mono text-[10px] leading-relaxed text-[#b9b2a7]">
+                    <ul className="mt-2.5 space-y-1 overflow-hidden border-t border-[#332f29]/70 pt-2 font-mono text-[10px] leading-relaxed text-[#b9b2a7]">
                       {selectedSubstage.verification.evidence.map((ev, i) => (
                         <li
                           key={i}
-                          className={
+                          className={`break-words ${
                             ev.startsWith('PASS')
                               ? 'text-[#4ea876]'
                               : ev.startsWith('FAIL')
                                 ? 'text-[#d45a4f]'
                                 : 'text-[#847d73]'
-                          }
+                          }`}
                         >
                           {ev}
                         </li>

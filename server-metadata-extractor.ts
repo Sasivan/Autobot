@@ -4,8 +4,10 @@ import { promisify } from 'node:util';
 import { resolveConfinedCapturePath } from './server-capture.ts';
 import {
   cleanText,
+  detectBotChallengeOrLoginWall,
   extractDomain,
   extractHtmlMetadata,
+  extractJsonLdStructuredData,
   parseGithubRepoUrl,
   safeHttpGet,
   safeHttpHead,
@@ -431,13 +433,51 @@ async function extractLocalFileMetadata(
   return finalizeSuccess(payload, now, false);
 }
 
+function extractAmazonPublicDomMeta(html: string): {
+  title: string | null;
+  author: string | null;
+  description: string | null;
+} {
+  const titleM = /<span[^>]*id=["']productTitle["'][^>]*>([\s\S]*?)<\/span>/i.exec(html);
+  const bylineM = /<a[^>]*id=["']bylineInfo["'][^>]*>([\s\S]*?)<\/a>/i.exec(html);
+  const bulletsBlock = /<div[^>]*id=["']feature-bullets["'][^>]*>([\s\S]*?)<\/div>/i.exec(html);
+  let desc: string | null = null;
+  if (bulletsBlock) {
+    const items = [...bulletsBlock[1].matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)]
+      .map((m) => cleanText(m[1], 180))
+      .filter((t): t is string => Boolean(t && t.length >= 6))
+      .slice(0, 4);
+    if (items.length > 0) desc = items.join(' • ').slice(0, 500);
+  }
+  return {
+    title: titleM ? cleanText(titleM[1], 240) : null,
+    author: bylineM ? cleanText(bylineM[1], 120) : null,
+    description: desc,
+  };
+}
+
+function parseInstagramAuthorFromTitle(title: string | null | undefined, description?: string | null): string | null {
+  if (title) {
+    const handleMatch = /\(@([A-Za-z0-9_.]{1,40})\)/.exec(title);
+    if (handleMatch) return `@${handleMatch[1]}`;
+    const onIgMatch = /^([A-Za-z0-9_.]{1,40})\s+on\s+Instagram/i.exec(title.trim());
+    if (onIgMatch) return `@${onIgMatch[1]}`;
+  }
+  if (description) {
+    const descMatch = /-\s+([A-Za-z0-9_.]{1,40})\s+on\s+[A-Z][a-z]+\s+\d{1,2},\s+\d{4}:/.exec(description);
+    if (descMatch) return `@${descMatch[1]}`;
+  }
+  return null;
+}
+
 async function extractHtmlFallback(
   url: string,
   cacheKey: string,
   prev: Partial<MetadataPayload> | null,
-  now: number
+  now: number,
+  signal?: AbortSignal
 ): Promise<MetadataPayload> {
-  const res = await safeHttpGet(url, 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5');
+  const res = await safeHttpGet(url, 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5', signal);
   if (!res.ok) {
     return preserveOrFail(cacheKey, prev, now, res.error || 'Could not fetch page metadata.', 'failed', res.status, res.finalUrl);
   }
@@ -454,60 +494,104 @@ async function extractHtmlFallback(
     return finalizeSuccess(payload, now, false);
   }
 
+  const challenge = detectBotChallengeOrLoginWall(res.body, res.finalUrl);
+  if (challenge.blocked) {
+    return preserveOrFail(
+      cacheKey,
+      prev,
+      now,
+      challenge.reason || 'Site returned a bot-protection / CAPTCHA page.',
+      'unavailable',
+      res.status,
+      res.finalUrl
+    );
+  }
+
   const meta = extractHtmlMetadata(res.body, res.finalUrl);
   const extraMeta = readHtmlExtraMeta(res.body);
+  const ld = extractJsonLdStructuredData(res.body, res.finalUrl);
   const domain = extractDomain(meta.canonical_url || res.finalUrl);
+  const amazonDom = domain && domain.includes('amazon.') ? extractAmazonPublicDomMeta(res.body) : null;
 
   const payload = emptyPayload(cacheKey, now);
-  payload.provider = 'html_meta';
-  payload.title = meta.official_title;
-  payload.description = meta.description;
-  payload.author = extraMeta.author;
-  payload.site_name = meta.site_name || domain;
+  payload.provider = amazonDom && (amazonDom.title || amazonDom.description)
+    ? 'amazon_public_html'
+    : ld.title || ld.description
+      ? 'html_meta+json_ld'
+      : 'html_meta';
+  payload.title = meta.official_title || ld.title || amazonDom?.title || null;
+  payload.description = meta.description || ld.description || amazonDom?.description || null;
+  payload.author = extraMeta.author || ld.author || ld.brand || amazonDom?.author || null;
+  payload.site_name = meta.site_name || (ld.brand && domain?.includes('amazon.') ? 'Amazon' : domain);
   payload.canonical_url = meta.canonical_url || res.finalUrl;
-  payload.published_at = extraMeta.published_at;
+  payload.published_at = extraMeta.published_at || ld.published_at || null;
   payload.language = extraMeta.language;
-  payload.thumbnail_url = meta.preview_image;
+  payload.thumbnail_url = meta.preview_image || ld.image || null;
   payload.favicon_url = meta.favicon_url;
   payload.mime_type = ct || 'text/html';
   payload.http_status = res.status;
   payload.final_url = res.finalUrl;
 
   const prov: Record<string, string> = {};
-  if (payload.title) prov.title = 'html_meta:og:title|title';
-  if (payload.description) prov.description = 'html_meta:og:description|description';
-  if (payload.author) prov.author = 'html_meta:author';
+  if (payload.title) {
+    prov.title = meta.official_title ? 'html_meta:og:title|title' : ld.title ? (ld.source_key || 'json_ld:title') : 'html_dom:#productTitle';
+  }
+  if (payload.description) {
+    prov.description = meta.description ? 'html_meta:og:description|description' : ld.description ? 'json_ld:description' : 'html_dom:#feature-bullets';
+  }
+  if (payload.author) {
+    prov.author = extraMeta.author ? 'html_meta:author' : ld.author ? 'json_ld:author' : ld.brand ? 'json_ld:brand' : 'html_dom:#bylineInfo';
+  }
   if (meta.site_name) prov.site_name = 'html_meta:og:site_name';
   else if (domain) prov.site_name = 'url:hostname';
   if (meta.canonical_url) prov.canonical_url = 'html_meta:link[rel=canonical]|og:url';
-  if (payload.published_at) prov.published_at = 'html_meta:article:published_time';
+  if (payload.published_at) prov.published_at = extraMeta.published_at ? 'html_meta:article:published_time' : 'json_ld:datePublished';
   if (payload.language) prov.language = 'html:lang';
-  if (payload.thumbnail_url) prov.thumbnail_url = 'html_meta:og:image';
+  if (payload.thumbnail_url) prov.thumbnail_url = meta.preview_image ? 'html_meta:og:image' : 'json_ld:image';
   if (payload.favicon_url) prov.favicon_url = 'html_meta:link[rel=icon]';
   payload.provenance = prov;
-  payload.extra = { domain };
+  payload.extra = {
+    domain,
+    ...(ld.type ? { schema_type: ld.type } : {}),
+    ...(ld.price ? { price: ld.price, currency: ld.currency } : {}),
+    ...(ld.brand ? { brand: ld.brand } : {}),
+  };
 
   if (!payload.title && !payload.description && !payload.thumbnail_url) {
     return preserveOrFail(
       cacheKey,
       prev,
       now,
-      'Page loaded, but no public title, description, or preview metadata was found.',
+      'Page loaded, but no public title, description, or preview metadata was found (page may be JS-rendered or login-walled).',
       'unavailable',
       res.status,
       res.finalUrl
     );
   }
-  return finalizeSuccess(payload, now, Boolean(payload.title && payload.description));
+  return finalizeSuccess(payload, now, Boolean(payload.title && (payload.description || payload.author)));
 }
 
 export async function extractSourceMetadata(
   source: SourceForMetadata,
-  opts: { capturesDir: string; previous: Partial<MetadataPayload> | null; force?: boolean }
+  opts: { capturesDir: string; previous: Partial<MetadataPayload> | null; force?: boolean; signal?: AbortSignal }
 ): Promise<ExtractMetadataOutcome> {
   const now = Math.floor(Date.now() / 1000);
   const cacheKey = `meta:${source.canonical_key}`;
   const prev = opts.previous;
+
+  // Preserve manually imported metadata unless explicitly forced
+  if (!opts.force && prev && prev.provider === 'manual_import' && hasUsableMetadata(prev)) {
+    return {
+      cached: true,
+      metadata: {
+        ...emptyPayload(cacheKey, now),
+        ...prev,
+        cache_key: cacheKey,
+        last_checked_at: prev.last_checked_at ?? now,
+        preserved_previous: false,
+      } as MetadataPayload,
+    };
+  }
 
   // Return cached metadata if within 24h TTL unless explicitly forced
   if (
@@ -555,11 +639,13 @@ export async function extractSourceMetadata(
     };
   }
 
-  // 2. Instagram — prefer local Hikidashi library metadata when already linked
+  // 2. Instagram — prefer local Hikidashi library metadata, enriching missing fields
+  // from legitimate unauthenticated public OpenGraph/Twitter <head> meta tags (no login bypass).
   if (source.platform === 'instagram' && source.linked_shortcode && (source.ig_author || source.ig_caption || source.ig_duration != null)) {
     const payload = emptyPayload(cacheKey, now);
     payload.provider = 'instagram_library';
-    payload.title = source.ig_caption ? cleanText(source.ig_caption.split('\n')[0], 140) : `Instagram Reel ${source.linked_shortcode}`;
+    const hasLocalCaption = Boolean(source.ig_caption && source.ig_caption.trim());
+    payload.title = hasLocalCaption ? cleanText(source.ig_caption!.split('\n')[0], 140) : `Instagram Reel ${source.linked_shortcode}`;
     payload.description = cleanText(source.ig_caption, 500);
     payload.author = source.ig_author ? `@${source.ig_author.replace(/^@/, '')}` : source.ig_author_name || null;
     payload.author_url = source.ig_author ? `https://instagram.com/${encodeURIComponent(source.ig_author.replace(/^@/, ''))}` : null;
@@ -576,17 +662,74 @@ export async function extractSourceMetadata(
       source: 'local_hikidashi_item',
     };
     payload.provenance = {
-      title: 'instagram_library:caption',
+      title: hasLocalCaption ? 'instagram_library:caption' : 'instagram_library:shortcode_fallback',
       ...(payload.description ? { description: 'instagram_library:caption' } : {}),
       ...(payload.author ? { author: 'instagram_library:author' } : {}),
       ...(payload.published_at ? { published_at: 'instagram_library:published_at' } : {}),
       ...(payload.duration_seconds != null ? { duration_seconds: 'instagram_library:duration' } : {}),
       ...(payload.width != null ? { width: 'instagram_library:width' } : {}),
+      ...(payload.thumbnail_url ? { thumbnail_url: 'instagram_library:thumb_path' } : {}),
       canonical_url: 'instagram_library:permalink',
     };
+
+    // Enrich missing public fields via unauthenticated public HTML meta tags
+    if (!payload.author || !payload.description || !hasLocalCaption) {
+      const pubUrl = source.ig_permalink || targetUrl;
+      const pubRes = await safeHttpGet(pubUrl, 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5', opts.signal);
+      if (pubRes.ok && pubRes.body && !detectBotChallengeOrLoginWall(pubRes.body, pubRes.finalUrl).blocked) {
+        const meta = extractHtmlMetadata(pubRes.body, pubRes.finalUrl);
+        let enrichedPublic = false;
+        payload.http_status = pubRes.status;
+        payload.final_url = pubRes.finalUrl;
+
+        const isGenericIgTitle = (t: string | null) => !t || /^instagram$/i.test(t.trim());
+        if (!hasLocalCaption && !isGenericIgTitle(meta.official_title)) {
+          payload.title = meta.official_title;
+          payload.provenance.title = 'html_meta:og:title|twitter:title';
+          enrichedPublic = true;
+        }
+        if (!payload.description && meta.description) {
+          payload.description = meta.description;
+          payload.provenance.description = 'html_meta:og:description|description';
+          enrichedPublic = true;
+        }
+        if (!payload.author) {
+          const parsedAuthor = parseInstagramAuthorFromTitle(meta.official_title, meta.description);
+          if (parsedAuthor) {
+            payload.author = parsedAuthor;
+            payload.author_url = `https://www.instagram.com/${encodeURIComponent(parsedAuthor.replace(/^@/, ''))}/`;
+            const fromTitle = Boolean(
+              meta.official_title &&
+              /\(@[A-Za-z0-9_.]{1,40}\)|^[A-Za-z0-9_.]{1,40}\s+on\s+Instagram/i.test(meta.official_title.trim())
+            );
+            payload.provenance.author = fromTitle ? 'html_meta:og:title_handle' : 'html_meta:og:description_handle';
+            enrichedPublic = true;
+          }
+        }
+        if (meta.canonical_url && (!source.ig_permalink || meta.canonical_url.length > source.ig_permalink.length)) {
+          payload.canonical_url = meta.canonical_url;
+          payload.provenance.canonical_url = 'html_meta:og:url';
+          enrichedPublic = true;
+        }
+        if (!payload.thumbnail_url && meta.preview_image) {
+          payload.thumbnail_url = meta.preview_image;
+          payload.provenance.thumbnail_url = 'html_meta:og:image';
+          enrichedPublic = true;
+        }
+        if (enrichedPublic) {
+          payload.provider = 'instagram_library+public_meta';
+          payload.extra = {
+            ...payload.extra,
+            public_meta_http_status: pubRes.status,
+          };
+        }
+      }
+    }
+
+    const hasRealTitle = Boolean(payload.title && payload.title !== `Instagram Reel ${source.linked_shortcode}`);
     return {
       cached: false,
-      metadata: finalizeSuccess(payload, now, Boolean(payload.author || payload.description)),
+      metadata: finalizeSuccess(payload, now, Boolean(payload.author || payload.description || hasRealTitle)),
     };
   }
 
@@ -595,7 +738,7 @@ export async function extractSourceMetadata(
     const repo = parseGithubRepoUrl(source.canonical_url_hint || targetUrl);
     if (repo) {
       const apiUrl = `https://api.github.com/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.repo)}`;
-      const ghRes = await safeHttpGet(apiUrl, 'application/vnd.github+json');
+      const ghRes = await safeHttpGet(apiUrl, 'application/vnd.github+json', opts.signal);
       if (ghRes.ok) {
         try {
           const data = JSON.parse(ghRes.body) as Record<string, any>;
@@ -653,7 +796,7 @@ export async function extractSourceMetadata(
   if (source.platform === 'youtube' && source.source_type === 'video') {
     const videoUrl = source.canonical_url_hint || targetUrl;
     const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(videoUrl)}&format=json`;
-    const ytRes = await safeHttpGet(oembedUrl, 'application/json');
+    const ytRes = await safeHttpGet(oembedUrl, 'application/json', opts.signal);
     if (ytRes.ok) {
       try {
         const data = JSON.parse(ytRes.body) as Record<string, any>;
@@ -694,7 +837,7 @@ export async function extractSourceMetadata(
   // 5. X / Twitter post (public unauthenticated oEmbed, text-only snippet)
   if (source.platform === 'x' && source.source_type === 'social_post') {
     const oembedUrl = `https://publish.twitter.com/oembed?url=${encodeURIComponent(targetUrl)}&omit_script=1`;
-    const xRes = await safeHttpGet(oembedUrl, 'application/json');
+    const xRes = await safeHttpGet(oembedUrl, 'application/json', opts.signal);
     if (xRes.ok) {
       try {
         const data = JSON.parse(xRes.body) as Record<string, any>;
@@ -736,10 +879,10 @@ export async function extractSourceMetadata(
     };
   }
 
-  // 6. Reddit post (public JSON metadata endpoint with HTML fallback on 403/429)
+  // 6. Reddit post (public JSON metadata endpoint; do not spam redundant HTML fallback on 401/403/404/429)
   if (source.platform === 'reddit' && source.source_type === 'social_post') {
     const jsonUrl = `${targetUrl.replace(/\/$/, '')}.json?raw_json=1&limit=1`;
-    const rRes = await safeHttpGet(jsonUrl, 'application/json');
+    const rRes = await safeHttpGet(jsonUrl, 'application/json', opts.signal);
     if (rRes.ok) {
       try {
         const parsed = JSON.parse(rRes.body);
@@ -774,7 +917,7 @@ export async function extractSourceMetadata(
           return { cached: false, metadata: finalizeSuccess(payload, now, Boolean(payload.title)) };
         }
       } catch {
-        // Fall through to HTML fallback
+        // Fall through to HTML fallback only if 200 JSON body failed to parse
       }
     }
     if (rRes.status === 404) {
@@ -783,8 +926,22 @@ export async function extractSourceMetadata(
         metadata: preserveOrFail(cacheKey, prev, now, 'Reddit post not found (HTTP 404).', 'unavailable', 404, rRes.finalUrl),
       };
     }
+    if (rRes.status === 401 || rRes.status === 403 || rRes.status === 429) {
+      return {
+        cached: false,
+        metadata: preserveOrFail(
+          cacheKey,
+          prev,
+          now,
+          `Reddit public JSON blocked anonymous access (HTTP ${rRes.status}). Use manual content import linked to this capture to supply post text honestly.`,
+          'unavailable',
+          rRes.status,
+          rRes.finalUrl
+        ),
+      };
+    }
     // Otherwise attempt lightweight HTML meta fallback
-    return { cached: false, metadata: await extractHtmlFallback(targetUrl, cacheKey, prev, now) };
+    return { cached: false, metadata: await extractHtmlFallback(targetUrl, cacheKey, prev, now, opts.signal) };
   }
 
   // 7. arXiv paper (public Atom API)
@@ -825,7 +982,7 @@ export async function extractSourceMetadata(
 
   // 8. Direct remote media / document URLs (use HEAD to avoid downloading large binaries)
   if (['image', 'audio', 'video', 'document'].includes(source.source_type) && source.platform === 'web') {
-    const headRes = await safeHttpHead(targetUrl);
+    const headRes = await safeHttpHead(targetUrl, opts.signal);
     if (!headRes.ok) {
       return {
         cached: false,
@@ -852,5 +1009,5 @@ export async function extractSourceMetadata(
   }
 
   // 9. Standard HTML metadata fetch for websites, articles, docs, profiles, etc.
-  return { cached: false, metadata: await extractHtmlFallback(targetUrl, cacheKey, prev, now) };
+  return { cached: false, metadata: await extractHtmlFallback(targetUrl, cacheKey, prev, now, opts.signal) };
 }

@@ -10,6 +10,7 @@ Never calls paid APIs and never fabricates data.
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -361,6 +362,1647 @@ def _capture_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
         "created_at": int(row["created_at"]),
         "updated_at": int(row["updated_at"]),
     }
+
+
+def _claim_verification_row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    return {
+        "id": int(row["id"]),
+        "claim_id": int(row["claim_id"]),
+        "verdict": row["verdict"],
+        "confidence": float(row["confidence"]),
+        "supporting_groups": int(row["supporting_groups"]),
+        "contradicting_groups": int(row["contradicting_groups"]),
+        "same_origin_count": int(row["same_origin_count"]),
+        "duplicate_count": int(row["duplicate_count"]),
+        "insufficient_count": int(row["insufficient_count"]),
+        "evidence_matches": _safe_json_loads(row["evidence_matches_json"], []),
+        "reasoning_steps": _safe_json_loads(row["reasoning_steps_json"], []),
+        "uncertainty_notes": _safe_json_loads(row["uncertainty_notes_json"], []),
+        "cache_key": row["cache_key"],
+        "cache_expires_at": row["cache_expires_at"],
+        "verified_at": int(row["verified_at"]),
+        "processing_ms": int(row["processing_ms"]),
+        "is_offline_only": bool(row["is_offline_only"]),
+    }
+
+
+def _claim_row_to_dict(row: sqlite3.Row | None, latest_verification: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    return {
+        "id": int(row["id"]),
+        "claim_key": row["claim_key"],
+        "registry_id": int(row["registry_id"]) if row["registry_id"] is not None else None,
+        "subject_name": row["subject_name"],
+        "claim_text": row["claim_text"],
+        "exact_source_text": row["exact_source_text"],
+        "claim_type": row["claim_type"],
+        "polarity": row["polarity"],
+        "source_kind": row["source_kind"],
+        "source_table": row["source_table"],
+        "source_record_id": row["source_record_id"],
+        "source_url": row["source_url"],
+        "independence_group": row["independence_group"],
+        "location_context": row["location_context"],
+        "extraction_method": row["extraction_method"],
+        "extraction_confidence": float(row["extraction_confidence"]),
+        "structured_slot": (_safe_json_loads(row["structured_slot_json"], {}) or None) if row["structured_slot_json"] else None,
+        "provenance": _safe_json_loads(row["provenance_json"], {}),
+        "verification_status": row["verification_status"],
+        "verification_confidence": float(row["verification_confidence"]) if row["verification_confidence"] is not None else None,
+        "verification_explanation": row["verification_explanation"],
+        "supporting_groups": int(row["supporting_groups"]),
+        "contradicting_groups": int(row["contradicting_groups"]),
+        "duplicate_evidence_count": int(row["duplicate_evidence_count"]),
+        "same_origin_count": int(row["same_origin_count"]),
+        "is_synthetic": bool(row["is_synthetic"]),
+        "extracted_at": int(row["extracted_at"]),
+        "last_verified_at": int(row["last_verified_at"]) if row["last_verified_at"] is not None else None,
+        "created_at": int(row["created_at"]),
+        "updated_at": int(row["updated_at"]),
+        "latest_verification": latest_verification,
+    }
+
+
+def _trust_row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    return {
+        "id": int(row["id"]),
+        "source_key": row["source_key"],
+        "registry_id": int(row["registry_id"]) if row["registry_id"] is not None else None,
+        "canonical_name": row["canonical_name"],
+        "source_kind": row["source_kind"],
+        "domain": row["domain"],
+        "source_url": row["source_url"],
+        "trust_score": float(row["trust_score"]),
+        "trust_tier": row["trust_tier"],
+        "factors": _safe_json_loads(row["factor_breakdown_json"], []),
+        "corroboration_stats": _safe_json_loads(row["corroboration_stats_json"], {}),
+        "citation_count": int(row["citation_count"] or 0),
+        "last_verified_at": int(row["last_verified_at"]) if row["last_verified_at"] is not None else None,
+        "uncertainty_notes": _safe_json_loads(row["uncertainty_notes_json"], []),
+        "assessed_at": int(row["assessed_at"]),
+        "created_at": int(row["created_at"]),
+        "updated_at": int(row["updated_at"]),
+    }
+
+
+def _citation_row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    return {
+        "id": int(row["id"]),
+        "citation_key": row["citation_key"],
+        "registry_id": int(row["registry_id"]) if row["registry_id"] is not None else None,
+        "source_key": row["source_key"],
+        "claim_id": int(row["claim_id"]) if row["claim_id"] is not None else None,
+        "evidence_table": row["evidence_table"],
+        "evidence_record_id": row["evidence_record_id"],
+        "title": row["title"],
+        "authors": _safe_json_loads(row["authors_json"], []),
+        "publisher": row["publisher"],
+        "source_type": row["source_type"],
+        "published_date": row["published_date"],
+        "accessed_at": int(row["accessed_at"]),
+        "source_url": row["source_url"],
+        "doi": row["doi"],
+        "license": row["license"],
+        "version_tag": row["version_tag"],
+        "verbatim_excerpt": row["verbatim_excerpt"],
+        "location_context": row["location_context"],
+        "csl": _safe_json_loads(row["csl_json"], {}),
+        "bibtex": row["bibtex"],
+        "ris": row["ris"],
+        "apa_formatted": row["apa_formatted"],
+        "created_at": int(row["created_at"]),
+        "updated_at": int(row["updated_at"]),
+    }
+
+
+def _conflict_res_row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    return {
+        "id": int(row["id"]),
+        "conflict_key": row["conflict_key"],
+        "target_type": row["target_type"],
+        "target_id": int(row["target_id"]),
+        "subject_name": row["subject_name"],
+        "summary": row["summary"],
+        "left_position": row["left_position"],
+        "right_position": row["right_position"],
+        "resolution_status": row["resolution_status"],
+        "preferred_source": row["preferred_source"],
+        "rationale": row["rationale"],
+        "resolved_by": row["resolved_by"],
+        "previous_state": (_safe_json_loads(row["previous_state_json"], {}) or None) if row["previous_state_json"] else None,
+        "resolved_at": int(row["resolved_at"]) if row["resolved_at"] is not None else None,
+        "created_at": int(row["created_at"]),
+        "updated_at": int(row["updated_at"]),
+    }
+
+
+def _snapshot_row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    return {
+        "id": int(row["id"]),
+        "target_type": row["target_type"],
+        "target_key": row["target_key"],
+        "target_record_id": int(row["target_record_id"]) if row["target_record_id"] is not None else None,
+        "registry_id": int(row["registry_id"]) if row["registry_id"] is not None else None,
+        "target_label": row["target_label"],
+        "version_number": int(row["version_number"]),
+        "content_digest": row["content_digest"],
+        "trigger_kind": row["trigger_kind"],
+        "status": row["status"],
+        "snapshot": _safe_json_loads(row["snapshot_json"], {}),
+        "diff_patch": _safe_json_loads(row["diff_patch_json"], []),
+        "change_summary": row["change_summary"],
+        "changes_count": int(row["changes_count"] or 0),
+        "provenance": _safe_json_loads(row["provenance_json"], {}),
+        "captured_at": int(row["captured_at"]),
+    }
+
+
+def _schedule_row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    return {
+        "id": int(row["id"]),
+        "schedule_key": row["schedule_key"],
+        "target_type": row["target_type"],
+        "target_key": row["target_key"],
+        "target_label": row["target_label"],
+        "target_url": row["target_url"],
+        "registry_id": int(row["registry_id"]) if row["registry_id"] is not None else None,
+        "cron_expr": row["cron_expr"],
+        "cadence_label": row["cadence_label"],
+        "enabled": bool(row["enabled"]),
+        "offline_policy": row["offline_policy"],
+        "last_run_at": int(row["last_run_at"]) if row["last_run_at"] is not None else None,
+        "next_run_at": int(row["next_run_at"]),
+        "last_status": row["last_status"],
+        "last_error": row["last_error"],
+        "consecutive_failures": int(row["consecutive_failures"] or 0),
+        "created_at": int(row["created_at"]),
+        "updated_at": int(row["updated_at"]),
+    }
+
+
+_REGISTRY_LAB_DDL = """
+CREATE TABLE IF NOT EXISTS central_registry_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    input_hash TEXT NOT NULL,
+    trigger TEXT NOT NULL DEFAULT 'manual',
+    status TEXT NOT NULL,
+    input_classifications_count INTEGER NOT NULL DEFAULT 0,
+    input_explicit_count INTEGER NOT NULL DEFAULT 0,
+    input_implicit_count INTEGER NOT NULL DEFAULT 0,
+    input_entities_count INTEGER NOT NULL DEFAULT 0,
+    canonical_count INTEGER NOT NULL DEFAULT 0,
+    hybrid_count INTEGER NOT NULL DEFAULT 0,
+    aliases_collapsed INTEGER NOT NULL DEFAULT 0,
+    entity_links_count INTEGER NOT NULL DEFAULT 0,
+    source_links_count INTEGER NOT NULL DEFAULT 0,
+    merge_candidates_count INTEGER NOT NULL DEFAULT 0,
+    auto_merges_count INTEGER NOT NULL DEFAULT 0,
+    manual_merges_preserved INTEGER NOT NULL DEFAULT 0,
+    warnings_json TEXT,
+    processing_ms INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS central_resources (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    registry_key TEXT NOT NULL UNIQUE,
+    canonical_name TEXT NOT NULL,
+    canonical_url TEXT,
+    normalized_url TEXT,
+    domain TEXT,
+    resource_type TEXT NOT NULL,
+    category TEXT NOT NULL,
+    subcategory TEXT NOT NULL,
+    origin_scope TEXT NOT NULL DEFAULT 'explicit',
+    confidence REAL NOT NULL DEFAULT 0.75,
+    source_count INTEGER NOT NULL DEFAULT 0,
+    alias_count INTEGER NOT NULL DEFAULT 0,
+    entity_count INTEGER NOT NULL DEFAULT 0,
+    explicit_count INTEGER NOT NULL DEFAULT 0,
+    implicit_count INTEGER NOT NULL DEFAULT 0,
+    classification_count INTEGER NOT NULL DEFAULT 0,
+    evidence_summary_json TEXT,
+    signals_json TEXT,
+    curation_status TEXT NOT NULL DEFAULT 'active',
+    merged_into_id INTEGER REFERENCES central_resources(id) ON DELETE SET NULL,
+    primary_classification_id INTEGER REFERENCES resource_classifications(id) ON DELETE SET NULL,
+    implicit_canonical_id INTEGER REFERENCES implicit_canonical_resources(id) ON DELETE SET NULL,
+    input_hash TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS central_resource_aliases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    registry_id INTEGER NOT NULL REFERENCES central_resources(id) ON DELETE CASCADE,
+    alias_kind TEXT NOT NULL,
+    alias_value TEXT NOT NULL,
+    normalized_value TEXT NOT NULL,
+    stage_origin TEXT NOT NULL,
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    classification_id INTEGER REFERENCES resource_classifications(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE(alias_kind, normalized_value)
+);
+
+CREATE TABLE IF NOT EXISTS central_resource_source_links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    registry_id INTEGER NOT NULL REFERENCES central_resources(id) ON DELETE CASCADE,
+    source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+    capture_id INTEGER NOT NULL REFERENCES captures(id) ON DELETE CASCADE,
+    stage_origin TEXT NOT NULL,
+    origin_record_id INTEGER,
+    confidence REAL NOT NULL DEFAULT 0.75,
+    created_at INTEGER NOT NULL,
+    UNIQUE(registry_id, source_id, stage_origin)
+);
+
+CREATE TABLE IF NOT EXISTS central_resource_entity_links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    registry_id INTEGER NOT NULL REFERENCES central_resources(id) ON DELETE CASCADE,
+    canonical_entity_id INTEGER NOT NULL REFERENCES canonical_entities(id) ON DELETE CASCADE,
+    match_reason TEXT NOT NULL,
+    similarity REAL NOT NULL DEFAULT 1.0,
+    created_at INTEGER NOT NULL,
+    UNIQUE(registry_id, canonical_entity_id)
+);
+
+CREATE TABLE IF NOT EXISTS central_resource_merges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    merge_kind TEXT NOT NULL,
+    target_registry_id INTEGER REFERENCES central_resources(id) ON DELETE SET NULL,
+    target_key TEXT NOT NULL,
+    target_name TEXT NOT NULL,
+    source_registry_id INTEGER,
+    source_key TEXT NOT NULL,
+    source_name TEXT NOT NULL,
+    similarity REAL NOT NULL DEFAULT 1.0,
+    reason TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active',
+    moved_snapshot_json TEXT,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS central_registry_merge_candidates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    left_registry_id INTEGER NOT NULL REFERENCES central_resources(id) ON DELETE CASCADE,
+    right_registry_id INTEGER NOT NULL REFERENCES central_resources(id) ON DELETE CASCADE,
+    left_key TEXT NOT NULL,
+    right_key TEXT NOT NULL,
+    similarity REAL NOT NULL,
+    reason TEXT NOT NULL,
+    shared_signals_json TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at INTEGER NOT NULL,
+    UNIQUE(left_registry_id, right_registry_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_central_res_type ON central_resources(resource_type);
+CREATE INDEX IF NOT EXISTS idx_central_res_scope ON central_resources(origin_scope);
+CREATE INDEX IF NOT EXISTS idx_central_res_merged ON central_resources(merged_into_id);
+CREATE INDEX IF NOT EXISTS idx_central_aliases_reg ON central_resource_aliases(registry_id);
+CREATE INDEX IF NOT EXISTS idx_central_src_reg ON central_resource_source_links(registry_id);
+CREATE INDEX IF NOT EXISTS idx_central_ent_reg ON central_resource_entity_links(registry_id);
+"""
+
+_VALID_REG_CURATION_STATUSES = {"active", "verified", "archived"}
+
+
+def _ensure_registry_lab_schema(conn: sqlite3.Connection) -> None:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    needed = {
+        "central_registry_runs",
+        "central_resources",
+        "central_resource_aliases",
+        "central_resource_source_links",
+        "central_resource_entity_links",
+        "central_resource_merges",
+        "central_registry_merge_candidates",
+    }
+    if not needed.issubset(tables):
+        conn.executescript(_REGISTRY_LAB_DDL)
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
+_EVIDENCE_MAPPING_DDL = """
+CREATE TABLE IF NOT EXISTS evidence_mapping_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    input_hash TEXT NOT NULL,
+    trigger TEXT NOT NULL DEFAULT 'manual',
+    status TEXT NOT NULL,
+    total_evidence_count INTEGER NOT NULL DEFAULT 0,
+    resources_covered INTEGER NOT NULL DEFAULT 0,
+    resources_total INTEGER NOT NULL DEFAULT 0,
+    coverage_rate REAL NOT NULL DEFAULT 0.0,
+    verbatim_count INTEGER NOT NULL DEFAULT 0,
+    corroborated_resources_count INTEGER NOT NULL DEFAULT 0,
+    conflicts_detected INTEGER NOT NULL DEFAULT 0,
+    suppressed_count INTEGER NOT NULL DEFAULT 0,
+    warnings_json TEXT,
+    processing_ms INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS resource_evidence_map (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    registry_id INTEGER NOT NULL REFERENCES central_resources(id) ON DELETE CASCADE,
+    source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+    capture_id INTEGER NOT NULL REFERENCES captures(id) ON DELETE CASCADE,
+    evidence_key TEXT NOT NULL UNIQUE,
+    stage_origin TEXT NOT NULL,
+    mention_kind TEXT NOT NULL,
+    location_type TEXT NOT NULL,
+    location_value TEXT NOT NULL,
+    timestamp_ms INTEGER,
+    frame_index INTEGER,
+    frame_filename TEXT,
+    line_number INTEGER,
+    verbatim_snippet TEXT NOT NULL,
+    context_window TEXT NOT NULL,
+    confidence_score REAL NOT NULL DEFAULT 0.8,
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    is_corroborated INTEGER NOT NULL DEFAULT 0,
+    quality_flag TEXT NOT NULL DEFAULT 'verified',
+    status TEXT NOT NULL DEFAULT 'active',
+    occurrence_count INTEGER NOT NULL DEFAULT 1,
+    curator_note TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS evidence_conflicts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    registry_id INTEGER NOT NULL REFERENCES central_resources(id) ON DELETE CASCADE,
+    conflict_type TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    left_evidence_id INTEGER REFERENCES resource_evidence_map(id) ON DELETE SET NULL,
+    right_evidence_id INTEGER REFERENCES resource_evidence_map(id) ON DELETE SET NULL,
+    left_value TEXT NOT NULL,
+    right_value TEXT NOT NULL,
+    explanation TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    resolution_choice TEXT,
+    resolution_note TEXT,
+    resolved_at INTEGER,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS evidence_audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    evidence_id INTEGER REFERENCES resource_evidence_map(id) ON DELETE SET NULL,
+    conflict_id INTEGER REFERENCES evidence_conflicts(id) ON DELETE SET NULL,
+    registry_id INTEGER REFERENCES central_resources(id) ON DELETE CASCADE,
+    action TEXT NOT NULL,
+    previous_status TEXT,
+    new_status TEXT,
+    reason TEXT,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_evidence_map_reg ON resource_evidence_map(registry_id);
+CREATE INDEX IF NOT EXISTS idx_evidence_map_src ON resource_evidence_map(source_id);
+CREATE INDEX IF NOT EXISTS idx_evidence_map_stage ON resource_evidence_map(stage_origin);
+CREATE INDEX IF NOT EXISTS idx_evidence_map_status ON resource_evidence_map(status);
+CREATE INDEX IF NOT EXISTS idx_evidence_conflicts_reg ON evidence_conflicts(registry_id);
+CREATE INDEX IF NOT EXISTS idx_evidence_audit_reg ON evidence_audit_log(registry_id);
+"""
+
+_VALID_EVIDENCE_STATUSES = {"active", "verified", "pinned", "suppressed", "disputed"}
+_VALID_CONFLICT_STATUSES = {"pending", "resolved", "dismissed"}
+
+
+def _ensure_evidence_mapping_schema(conn: sqlite3.Connection) -> None:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    needed = {
+        "evidence_mapping_runs",
+        "resource_evidence_map",
+        "evidence_conflicts",
+        "evidence_audit_log",
+    }
+    if not needed.issubset(tables):
+        conn.executescript(_EVIDENCE_MAPPING_DDL)
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
+_MANAGEMENT_LAB_DDL = """
+CREATE TABLE IF NOT EXISTS resource_audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    registry_id INTEGER REFERENCES central_resources(id) ON DELETE SET NULL,
+    action TEXT NOT NULL,
+    actor TEXT NOT NULL DEFAULT 'curator',
+    summary TEXT NOT NULL,
+    patch_json TEXT,
+    previous_snapshot_json TEXT,
+    new_snapshot_json TEXT,
+    batch_id TEXT,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS resource_maintenance_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    action TEXT NOT NULL,
+    findings_json TEXT,
+    fixes_applied INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_resource_audit_reg ON resource_audit_log(registry_id);
+CREATE INDEX IF NOT EXISTS idx_resource_audit_batch ON resource_audit_log(batch_id);
+CREATE INDEX IF NOT EXISTS idx_resource_audit_action ON resource_audit_log(action);
+CREATE INDEX IF NOT EXISTS idx_resource_maint_action ON resource_maintenance_runs(action);
+"""
+
+_MGMT_EXTRA_COLUMNS: list[tuple[str, str]] = [
+    ("deleted_at", "INTEGER"),
+    ("deleted_reason", "TEXT"),
+    ("archived_at", "INTEGER"),
+    ("is_pinned", "INTEGER NOT NULL DEFAULT 0"),
+    ("curator_notes", "TEXT"),
+    ("user_tags_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("created_by", "TEXT NOT NULL DEFAULT 'pipeline'"),
+    ("external_metadata_json", "TEXT"),
+    ("external_enriched_at", "INTEGER"),
+    ("version", "INTEGER NOT NULL DEFAULT 1"),
+]
+
+_VALID_ALIAS_KINDS = {"name", "url", "domain", "slug", "acronym", "handle", "doi"}
+
+
+def _ensure_management_lab_schema(conn: sqlite3.Connection) -> None:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "central_resources" in tables:
+        existing_cols = {c[1] for c in conn.execute("PRAGMA table_info(central_resources)").fetchall()}
+        for col_name, col_def in _MGMT_EXTRA_COLUMNS:
+            if col_name not in existing_cols:
+                conn.execute(f"ALTER TABLE central_resources ADD COLUMN {col_name} {col_def}")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_central_res_deleted ON central_resources(deleted_at)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_central_res_pinned ON central_resources(is_pinned)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_central_res_created_by ON central_resources(created_by)")
+    needed = {"resource_audit_log", "resource_maintenance_runs"}
+    if not needed.issubset(tables):
+        conn.executescript(_MANAGEMENT_LAB_DDL)
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
+_RESEARCH_LAB_DDL = """
+CREATE TABLE IF NOT EXISTS resource_enrichments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    registry_id INTEGER NOT NULL UNIQUE REFERENCES central_resources(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'pending',
+    enrichment_source TEXT NOT NULL DEFAULT 'none',
+    target_url TEXT,
+    final_url TEXT,
+    canonical_url TEXT,
+    domain TEXT,
+    http_status INTEGER,
+    official_title TEXT,
+    site_name TEXT,
+    description TEXT,
+    author TEXT,
+    language TEXT,
+    license TEXT,
+    published_at TEXT,
+    preview_image TEXT,
+    favicon_url TEXT,
+    tags_json TEXT NOT NULL DEFAULT '[]',
+    provider_meta_json TEXT NOT NULL DEFAULT '{}',
+    provenance_json TEXT NOT NULL DEFAULT '{}',
+    conflicts_json TEXT NOT NULL DEFAULT '[]',
+    redirect_chain_json TEXT NOT NULL DEFAULT '[]',
+    applied_fields_json TEXT NOT NULL DEFAULT '[]',
+    cache_expires_at INTEGER,
+    last_checked_at INTEGER NOT NULL,
+    last_success_at INTEGER,
+    last_error TEXT,
+    error_kind TEXT,
+    preserved_previous INTEGER NOT NULL DEFAULT 0,
+    attempt_count INTEGER NOT NULL DEFAULT 1,
+    response_time_ms INTEGER,
+    content_bytes INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_res_enrich_status ON resource_enrichments(status);
+CREATE INDEX IF NOT EXISTS idx_res_enrich_source ON resource_enrichments(enrichment_source);
+CREATE INDEX IF NOT EXISTS idx_res_enrich_checked ON resource_enrichments(last_checked_at);
+
+CREATE TABLE IF NOT EXISTS website_inspections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    registry_id INTEGER REFERENCES central_resources(id) ON DELETE SET NULL,
+    input_url TEXT NOT NULL,
+    normalized_url TEXT NOT NULL UNIQUE,
+    final_url TEXT,
+    domain TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    http_status INTEGER,
+    content_type TEXT,
+    content_bytes INTEGER,
+    response_time_ms INTEGER,
+    redirect_chain_json TEXT NOT NULL DEFAULT '[]',
+    security_headers_json TEXT NOT NULL DEFAULT '{}',
+    robots_json TEXT NOT NULL DEFAULT '{}',
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    structured_data_json TEXT NOT NULL DEFAULT '{}',
+    content_json TEXT NOT NULL DEFAULT '{}',
+    accessibility_json TEXT NOT NULL DEFAULT '{}',
+    performance_json TEXT NOT NULL DEFAULT '{}',
+    provenance_json TEXT NOT NULL DEFAULT '{}',
+    error_message TEXT,
+    error_kind TEXT,
+    cache_expires_at INTEGER,
+    inspected_at INTEGER,
+    last_checked_at INTEGER NOT NULL,
+    preserved_previous INTEGER NOT NULL DEFAULT 0,
+    attempt_count INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_web_insp_registry ON website_inspections(registry_id);
+CREATE INDEX IF NOT EXISTS idx_web_insp_status ON website_inspections(status);
+CREATE INDEX IF NOT EXISTS idx_web_insp_checked ON website_inspections(last_checked_at);
+
+CREATE TABLE IF NOT EXISTS research_lab_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    stage TEXT NOT NULL,
+    target_label TEXT NOT NULL,
+    status TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_research_runs_stage ON research_lab_runs(stage);
+CREATE INDEX IF NOT EXISTS idx_research_runs_created ON research_lab_runs(created_at);
+
+CREATE TABLE IF NOT EXISTS repo_intelligence (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    registry_id INTEGER REFERENCES central_resources(id) ON DELETE SET NULL,
+    repo_host TEXT NOT NULL DEFAULT 'github',
+    owner TEXT NOT NULL DEFAULT '',
+    repo TEXT NOT NULL DEFAULT '',
+    canonical_key TEXT NOT NULL UNIQUE,
+    input_url TEXT NOT NULL,
+    final_url TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    default_branch TEXT,
+    description TEXT,
+    homepage_url TEXT,
+    license_spdx TEXT,
+    license_name TEXT,
+    stars INTEGER,
+    forks INTEGER,
+    open_issues INTEGER,
+    watchers INTEGER,
+    archived INTEGER NOT NULL DEFAULT 0,
+    fork INTEGER NOT NULL DEFAULT 0,
+    pushed_at TEXT,
+    created_at_remote TEXT,
+    updated_at_remote TEXT,
+    languages_json TEXT NOT NULL DEFAULT '{}',
+    topics_json TEXT NOT NULL DEFAULT '[]',
+    readme_json TEXT NOT NULL DEFAULT '{}',
+    manifests_json TEXT NOT NULL DEFAULT '[]',
+    releases_json TEXT NOT NULL DEFAULT '[]',
+    activity_json TEXT NOT NULL DEFAULT '{}',
+    related_resources_json TEXT NOT NULL DEFAULT '[]',
+    provenance_json TEXT NOT NULL DEFAULT '{}',
+    error_message TEXT,
+    error_kind TEXT,
+    rate_limit_remaining INTEGER,
+    rate_limit_reset INTEGER,
+    cache_expires_at INTEGER,
+    analyzed_at INTEGER,
+    last_checked_at INTEGER NOT NULL,
+    preserved_previous INTEGER NOT NULL DEFAULT 0,
+    attempt_count INTEGER NOT NULL DEFAULT 1,
+    response_time_ms INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_repo_intel_registry ON repo_intelligence(registry_id);
+CREATE INDEX IF NOT EXISTS idx_repo_intel_status ON repo_intelligence(status);
+CREATE INDEX IF NOT EXISTS idx_repo_intel_checked ON repo_intelligence(last_checked_at);
+
+CREATE TABLE IF NOT EXISTS resource_research (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    registry_id INTEGER REFERENCES central_resources(id) ON DELETE SET NULL,
+    resource_kind TEXT NOT NULL DEFAULT 'unknown',
+    research_key TEXT NOT NULL UNIQUE,
+    canonical_name TEXT NOT NULL DEFAULT '',
+    target_url TEXT,
+    final_url TEXT,
+    domain TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    summary_json TEXT NOT NULL DEFAULT '{}',
+    sources_json TEXT NOT NULL DEFAULT '[]',
+    documentation_json TEXT NOT NULL DEFAULT '{}',
+    key_facts_json TEXT NOT NULL DEFAULT '[]',
+    related_resources_json TEXT NOT NULL DEFAULT '[]',
+    vault_context_json TEXT NOT NULL DEFAULT '{}',
+    gaps_json TEXT NOT NULL DEFAULT '[]',
+    provenance_json TEXT NOT NULL DEFAULT '{}',
+    error_message TEXT,
+    error_kind TEXT,
+    cache_expires_at INTEGER,
+    researched_at INTEGER,
+    last_checked_at INTEGER NOT NULL,
+    preserved_previous INTEGER NOT NULL DEFAULT 0,
+    attempt_count INTEGER NOT NULL DEFAULT 1,
+    response_time_ms INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_res_research_registry ON resource_research(registry_id);
+CREATE INDEX IF NOT EXISTS idx_res_research_kind ON resource_research(resource_kind);
+CREATE INDEX IF NOT EXISTS idx_res_research_status ON resource_research(status);
+CREATE INDEX IF NOT EXISTS idx_res_research_checked ON resource_research(last_checked_at);
+
+-- Stage 3E: Claim Extraction & Verification
+CREATE TABLE IF NOT EXISTS extracted_claims (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    claim_key TEXT NOT NULL UNIQUE,
+    registry_id INTEGER,
+    subject_name TEXT NOT NULL,
+    claim_text TEXT NOT NULL,
+    exact_source_text TEXT NOT NULL,
+    claim_type TEXT NOT NULL DEFAULT 'general',
+    polarity TEXT NOT NULL DEFAULT 'affirmative',
+    source_kind TEXT NOT NULL,
+    source_table TEXT NOT NULL,
+    source_record_id TEXT,
+    source_url TEXT,
+    independence_group TEXT NOT NULL,
+    location_context TEXT,
+    extraction_method TEXT NOT NULL,
+    extraction_confidence REAL NOT NULL DEFAULT 0.7,
+    structured_slot_json TEXT,
+    provenance_json TEXT NOT NULL DEFAULT '{}',
+    verification_status TEXT NOT NULL DEFAULT 'unverified',
+    verification_confidence REAL,
+    verification_explanation TEXT,
+    supporting_groups INTEGER NOT NULL DEFAULT 0,
+    contradicting_groups INTEGER NOT NULL DEFAULT 0,
+    duplicate_evidence_count INTEGER NOT NULL DEFAULT 0,
+    same_origin_count INTEGER NOT NULL DEFAULT 0,
+    is_synthetic INTEGER NOT NULL DEFAULT 0,
+    extracted_at INTEGER NOT NULL,
+    last_verified_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_claims_registry ON extracted_claims(registry_id);
+CREATE INDEX IF NOT EXISTS idx_claims_status ON extracted_claims(verification_status);
+CREATE INDEX IF NOT EXISTS idx_claims_type ON extracted_claims(claim_type);
+CREATE INDEX IF NOT EXISTS idx_claims_source ON extracted_claims(source_kind, source_table);
+CREATE INDEX IF NOT EXISTS idx_claims_group ON extracted_claims(independence_group);
+CREATE INDEX IF NOT EXISTS idx_claims_synth ON extracted_claims(is_synthetic);
+
+CREATE TABLE IF NOT EXISTS claim_verifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    claim_id INTEGER NOT NULL REFERENCES extracted_claims(id) ON DELETE CASCADE,
+    verdict TEXT NOT NULL,
+    confidence REAL NOT NULL,
+    supporting_groups INTEGER NOT NULL DEFAULT 0,
+    contradicting_groups INTEGER NOT NULL DEFAULT 0,
+    same_origin_count INTEGER NOT NULL DEFAULT 0,
+    duplicate_count INTEGER NOT NULL DEFAULT 0,
+    insufficient_count INTEGER NOT NULL DEFAULT 0,
+    evidence_matches_json TEXT NOT NULL DEFAULT '[]',
+    reasoning_steps_json TEXT NOT NULL DEFAULT '[]',
+    uncertainty_notes_json TEXT NOT NULL DEFAULT '[]',
+    cache_key TEXT,
+    cache_expires_at INTEGER,
+    verified_at INTEGER NOT NULL,
+    processing_ms INTEGER NOT NULL DEFAULT 0,
+    is_offline_only INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS idx_claim_verif_claim ON claim_verifications(claim_id);
+CREATE INDEX IF NOT EXISTS idx_claim_verif_verdict ON claim_verifications(verdict);
+CREATE INDEX IF NOT EXISTS idx_claim_verif_time ON claim_verifications(verified_at);
+
+-- Stage 3F: Trust Assessment, Citation Management & Contradiction Resolution
+CREATE TABLE IF NOT EXISTS source_trust_assessments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_key TEXT NOT NULL UNIQUE,
+    registry_id INTEGER,
+    canonical_name TEXT NOT NULL,
+    source_kind TEXT NOT NULL,
+    domain TEXT,
+    source_url TEXT,
+    trust_score REAL NOT NULL,
+    trust_tier TEXT NOT NULL,
+    factor_breakdown_json TEXT NOT NULL DEFAULT '[]',
+    corroboration_stats_json TEXT NOT NULL DEFAULT '{}',
+    citation_count INTEGER NOT NULL DEFAULT 0,
+    last_verified_at INTEGER,
+    uncertainty_notes_json TEXT NOT NULL DEFAULT '[]',
+    assessed_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_trust_score ON source_trust_assessments(trust_score DESC);
+CREATE INDEX IF NOT EXISTS idx_trust_tier ON source_trust_assessments(trust_tier);
+
+CREATE TABLE IF NOT EXISTS evidence_citations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    citation_key TEXT NOT NULL UNIQUE,
+    registry_id INTEGER,
+    source_key TEXT NOT NULL,
+    claim_id INTEGER REFERENCES extracted_claims(id) ON DELETE SET NULL,
+    evidence_table TEXT NOT NULL,
+    evidence_record_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    authors_json TEXT NOT NULL DEFAULT '[]',
+    publisher TEXT,
+    source_type TEXT NOT NULL,
+    published_date TEXT,
+    accessed_at INTEGER NOT NULL,
+    source_url TEXT,
+    doi TEXT,
+    license TEXT,
+    version_tag TEXT,
+    verbatim_excerpt TEXT NOT NULL,
+    location_context TEXT,
+    csl_json TEXT NOT NULL DEFAULT '{}',
+    bibtex TEXT NOT NULL,
+    ris TEXT NOT NULL,
+    apa_formatted TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_citations_source ON evidence_citations(source_key);
+CREATE INDEX IF NOT EXISTS idx_citations_claim ON evidence_citations(claim_id);
+
+CREATE TABLE IF NOT EXISTS contradiction_resolutions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conflict_key TEXT NOT NULL UNIQUE,
+    target_type TEXT NOT NULL,
+    target_id INTEGER NOT NULL,
+    subject_name TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    left_position TEXT NOT NULL,
+    right_position TEXT NOT NULL,
+    resolution_status TEXT NOT NULL DEFAULT 'unresolved',
+    preferred_source TEXT,
+    rationale TEXT,
+    resolved_by TEXT NOT NULL DEFAULT 'curator',
+    previous_state_json TEXT,
+    resolved_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_contradictions_status ON contradiction_resolutions(resolution_status);
+
+-- Stage 3G: Versioned Research History, Diffs & Refresh Scheduling
+CREATE TABLE IF NOT EXISTS research_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_type TEXT NOT NULL,
+    target_key TEXT NOT NULL,
+    target_record_id INTEGER,
+    registry_id INTEGER,
+    target_label TEXT NOT NULL,
+    version_number INTEGER NOT NULL,
+    content_digest TEXT NOT NULL,
+    trigger_kind TEXT NOT NULL DEFAULT 'manual',
+    status TEXT NOT NULL DEFAULT 'recorded',
+    snapshot_json TEXT NOT NULL DEFAULT '{}',
+    diff_patch_json TEXT NOT NULL DEFAULT '[]',
+    change_summary TEXT NOT NULL,
+    changes_count INTEGER NOT NULL DEFAULT 0,
+    provenance_json TEXT NOT NULL DEFAULT '{}',
+    captured_at INTEGER NOT NULL,
+    UNIQUE(target_type, target_key, version_number)
+);
+CREATE INDEX IF NOT EXISTS idx_snapshots_target ON research_snapshots(target_type, target_key, version_number DESC);
+CREATE INDEX IF NOT EXISTS idx_snapshots_time ON research_snapshots(captured_at DESC);
+
+CREATE TABLE IF NOT EXISTS research_refresh_schedules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    schedule_key TEXT NOT NULL UNIQUE,
+    target_type TEXT NOT NULL,
+    target_key TEXT NOT NULL,
+    target_label TEXT NOT NULL,
+    target_url TEXT,
+    registry_id INTEGER,
+    cron_expr TEXT NOT NULL,
+    cadence_label TEXT NOT NULL DEFAULT 'weekly',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    offline_policy TEXT NOT NULL DEFAULT 'preserve_cached_offline',
+    last_run_at INTEGER,
+    next_run_at INTEGER NOT NULL,
+    last_status TEXT,
+    last_error TEXT,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_schedules_due ON research_refresh_schedules(enabled, next_run_at);
+"""
+
+
+def _ensure_research_lab_schema(conn: sqlite3.Connection) -> None:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    needed = {
+        "resource_enrichments",
+        "website_inspections",
+        "research_lab_runs",
+        "repo_intelligence",
+        "resource_research",
+        "extracted_claims",
+        "claim_verifications",
+        "source_trust_assessments",
+        "evidence_citations",
+        "contradiction_resolutions",
+        "research_snapshots",
+        "research_refresh_schedules",
+    }
+    if not needed.issubset(tables):
+        conn.executescript(_RESEARCH_LAB_DDL)
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
+_RELATIONSHIP_LAB_DDL = """
+-- Stage 4A-4C: Unified Knowledge Relationship Engine
+CREATE TABLE IF NOT EXISTS knowledge_relationships (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    relationship_key TEXT NOT NULL UNIQUE,
+    scope TEXT NOT NULL,
+    relationship_type TEXT NOT NULL,
+    source_node_type TEXT NOT NULL,
+    source_node_id TEXT NOT NULL,
+    source_label TEXT NOT NULL,
+    target_node_type TEXT NOT NULL,
+    target_node_id TEXT NOT NULL,
+    target_label TEXT NOT NULL,
+    is_directional INTEGER NOT NULL DEFAULT 1,
+    inverse_label TEXT,
+    confidence REAL NOT NULL DEFAULT 0.75,
+    confidence_factors_json TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'active',
+    is_manual INTEGER NOT NULL DEFAULT 0,
+    is_user_edited INTEGER NOT NULL DEFAULT 0,
+    evidence_count INTEGER NOT NULL DEFAULT 1,
+    supporting_evidence_json TEXT NOT NULL DEFAULT '[]',
+    provenance_json TEXT NOT NULL DEFAULT '{}',
+    curator_note TEXT,
+    previous_state_json TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_kr_scope ON knowledge_relationships(scope, status);
+CREATE INDEX IF NOT EXISTS idx_kr_type ON knowledge_relationships(relationship_type);
+CREATE INDEX IF NOT EXISTS idx_kr_source ON knowledge_relationships(source_node_type, source_node_id);
+CREATE INDEX IF NOT EXISTS idx_kr_target ON knowledge_relationships(target_node_type, target_node_id);
+
+CREATE TABLE IF NOT EXISTS relationship_audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    relationship_id INTEGER NOT NULL REFERENCES knowledge_relationships(id) ON DELETE CASCADE,
+    action TEXT NOT NULL,
+    before_json TEXT NOT NULL DEFAULT '{}',
+    after_json TEXT NOT NULL DEFAULT '{}',
+    note TEXT,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ral_rel ON relationship_audit_log(relationship_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS relationship_build_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope TEXT NOT NULL,
+    status TEXT NOT NULL,
+    scanned_records INTEGER NOT NULL DEFAULT 0,
+    inserted_count INTEGER NOT NULL DEFAULT 0,
+    updated_count INTEGER NOT NULL DEFAULT 0,
+    deduped_count INTEGER NOT NULL DEFAULT 0,
+    skipped_edited_count INTEGER NOT NULL DEFAULT 0,
+    summary TEXT NOT NULL,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+);
+
+-- Stage 4D-4H: Semantic Embeddings, Hybrid Similarity, Knowledge Graph Snapshots & Discovered Relationships
+CREATE TABLE IF NOT EXISTS semantic_embeddings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entity_key TEXT NOT NULL UNIQUE,
+    node_type TEXT NOT NULL,
+    node_id TEXT NOT NULL,
+    label TEXT NOT NULL,
+    source_table TEXT NOT NULL,
+    text_excerpt TEXT NOT NULL DEFAULT '',
+    content_digest TEXT NOT NULL,
+    model_name TEXT NOT NULL,
+    dimensions INTEGER NOT NULL DEFAULT 384,
+    embedding_blob BLOB NOT NULL,
+    norm REAL NOT NULL DEFAULT 1.0,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    indexed_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sem_node ON semantic_embeddings(node_type, node_id);
+CREATE INDEX IF NOT EXISTS idx_sem_digest ON semantic_embeddings(content_digest);
+
+CREATE TABLE IF NOT EXISTS hybrid_similarity_pairs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pair_key TEXT NOT NULL UNIQUE,
+    source_entity_key TEXT NOT NULL,
+    source_label TEXT NOT NULL,
+    source_node_type TEXT NOT NULL,
+    target_entity_key TEXT NOT NULL,
+    target_label TEXT NOT NULL,
+    target_node_type TEXT NOT NULL,
+    hybrid_score REAL NOT NULL,
+    semantic_score REAL NOT NULL,
+    lexical_score REAL NOT NULL,
+    structural_score REAL NOT NULL,
+    metadata_score REAL NOT NULL,
+    factors_json TEXT NOT NULL DEFAULT '{}',
+    weights_json TEXT NOT NULL DEFAULT '{}',
+    confidence_tier TEXT NOT NULL DEFAULT 'medium',
+    computed_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_hsp_score ON hybrid_similarity_pairs(hybrid_score DESC);
+CREATE INDEX IF NOT EXISTS idx_hsp_src ON hybrid_similarity_pairs(source_entity_key);
+CREATE INDEX IF NOT EXISTS idx_hsp_tgt ON hybrid_similarity_pairs(target_entity_key);
+
+CREATE TABLE IF NOT EXISTS knowledge_graph_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    snapshot_key TEXT NOT NULL UNIQUE,
+    nodes_count INTEGER NOT NULL DEFAULT 0,
+    edges_count INTEGER NOT NULL DEFAULT 0,
+    communities_count INTEGER NOT NULL DEFAULT 0,
+    modularity REAL NOT NULL DEFAULT 0.0,
+    density REAL NOT NULL DEFAULT 0.0,
+    components_count INTEGER NOT NULL DEFAULT 0,
+    graph_json TEXT NOT NULL DEFAULT '{}',
+    computed_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS discovered_relationships (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    candidate_key TEXT NOT NULL UNIQUE,
+    relationship_type TEXT NOT NULL,
+    source_node_type TEXT NOT NULL,
+    source_node_id TEXT NOT NULL,
+    source_label TEXT NOT NULL,
+    target_node_type TEXT NOT NULL,
+    target_node_id TEXT NOT NULL,
+    target_label TEXT NOT NULL,
+    is_directional INTEGER NOT NULL DEFAULT 0,
+    inverse_label TEXT,
+    discovery_method TEXT NOT NULL,
+    confidence REAL NOT NULL DEFAULT 0.65,
+    hybrid_score REAL NOT NULL DEFAULT 0.0,
+    semantic_score REAL NOT NULL DEFAULT 0.0,
+    structural_score REAL NOT NULL DEFAULT 0.0,
+    explanation TEXT NOT NULL DEFAULT '',
+    factors_json TEXT NOT NULL DEFAULT '{}',
+    supporting_evidence_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'candidate',
+    promoted_relationship_id INTEGER,
+    previous_state_json TEXT,
+    curator_note TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_dr_status ON discovered_relationships(status, confidence DESC);
+CREATE INDEX IF NOT EXISTS idx_dr_method ON discovered_relationships(discovery_method);
+"""
+
+
+def _ensure_relationship_lab_schema(conn: sqlite3.Connection) -> None:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    needed = {
+        "knowledge_relationships",
+        "relationship_audit_log",
+        "relationship_build_runs",
+        "semantic_embeddings",
+        "hybrid_similarity_pairs",
+        "knowledge_graph_snapshots",
+        "discovered_relationships",
+    }
+    if not needed.issubset(tables):
+        conn.executescript(_RELATIONSHIP_LAB_DDL)
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
+def _rel_row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    return {
+        "id": int(row["id"]),
+        "relationship_key": row["relationship_key"],
+        "scope": row["scope"],
+        "relationship_type": row["relationship_type"],
+        "source_node_type": row["source_node_type"],
+        "source_node_id": row["source_node_id"],
+        "source_label": row["source_label"],
+        "target_node_type": row["target_node_type"],
+        "target_node_id": row["target_node_id"],
+        "target_label": row["target_label"],
+        "is_directional": bool(row["is_directional"]),
+        "inverse_label": row["inverse_label"],
+        "confidence": float(row["confidence"]),
+        "confidence_factors": _safe_json_loads(row["confidence_factors_json"], {}),
+        "status": row["status"],
+        "is_manual": bool(row["is_manual"]),
+        "is_user_edited": bool(row["is_user_edited"]),
+        "evidence_count": int(row["evidence_count"]),
+        "supporting_evidence": _safe_json_loads(row["supporting_evidence_json"], []),
+        "provenance": _safe_json_loads(row["provenance_json"], {}),
+        "curator_note": row["curator_note"],
+        "has_previous_state": bool(row["previous_state_json"]),
+        "created_at": int(row["created_at"]),
+        "updated_at": int(row["updated_at"]),
+    }
+
+
+def _repo_intel_row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    keys = set(row.keys())
+    return {
+        "id": int(row["id"]),
+        "registry_id": int(row["registry_id"]) if row["registry_id"] is not None else None,
+        "resource_name": row["resource_name"] if "resource_name" in keys else None,
+        "repo_host": row["repo_host"],
+        "owner": row["owner"],
+        "repo": row["repo"],
+        "canonical_key": row["canonical_key"],
+        "input_url": row["input_url"],
+        "final_url": row["final_url"],
+        "status": row["status"],
+        "default_branch": row["default_branch"],
+        "description": row["description"],
+        "homepage_url": row["homepage_url"],
+        "license_spdx": row["license_spdx"],
+        "license_name": row["license_name"],
+        "stars": row["stars"],
+        "forks": row["forks"],
+        "open_issues": row["open_issues"],
+        "watchers": row["watchers"],
+        "archived": bool(row["archived"]),
+        "fork": bool(row["fork"]),
+        "pushed_at": row["pushed_at"],
+        "created_at_remote": row["created_at_remote"],
+        "updated_at_remote": row["updated_at_remote"],
+        "languages": _safe_json_loads(row["languages_json"], {}),
+        "topics": _safe_json_loads(row["topics_json"], []),
+        "readme": _safe_json_loads(row["readme_json"], {}),
+        "manifests": _safe_json_loads(row["manifests_json"], []),
+        "releases": _safe_json_loads(row["releases_json"], []),
+        "activity": _safe_json_loads(row["activity_json"], {}),
+        "related_resources": _safe_json_loads(row["related_resources_json"], []),
+        "provenance": _safe_json_loads(row["provenance_json"], {}),
+        "error_message": row["error_message"],
+        "error_kind": row["error_kind"],
+        "rate_limit_remaining": row["rate_limit_remaining"],
+        "rate_limit_reset": row["rate_limit_reset"],
+        "cache_expires_at": row["cache_expires_at"],
+        "analyzed_at": row["analyzed_at"],
+        "last_checked_at": int(row["last_checked_at"]),
+        "preserved_previous": bool(row["preserved_previous"]),
+        "attempt_count": int(row["attempt_count"]),
+        "response_time_ms": row["response_time_ms"],
+        "created_at": int(row["created_at"]),
+        "updated_at": int(row["updated_at"]),
+    }
+
+
+def _resource_research_row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    keys = set(row.keys())
+    return {
+        "id": int(row["id"]),
+        "registry_id": int(row["registry_id"]) if row["registry_id"] is not None else None,
+        "resource_name": row["resource_name"] if "resource_name" in keys else None,
+        "resource_kind": row["resource_kind"],
+        "research_key": row["research_key"],
+        "canonical_name": row["canonical_name"],
+        "target_url": row["target_url"],
+        "final_url": row["final_url"],
+        "domain": row["domain"],
+        "status": row["status"],
+        "summary": _safe_json_loads(row["summary_json"], {}),
+        "sources": _safe_json_loads(row["sources_json"], []),
+        "documentation": _safe_json_loads(row["documentation_json"], {}),
+        "key_facts": _safe_json_loads(row["key_facts_json"], []),
+        "related_resources": _safe_json_loads(row["related_resources_json"], []),
+        "vault_context": _safe_json_loads(row["vault_context_json"], {}),
+        "gaps": _safe_json_loads(row["gaps_json"], []),
+        "provenance": _safe_json_loads(row["provenance_json"], {}),
+        "error_message": row["error_message"],
+        "error_kind": row["error_kind"],
+        "cache_expires_at": row["cache_expires_at"],
+        "researched_at": row["researched_at"],
+        "last_checked_at": int(row["last_checked_at"]),
+        "preserved_previous": bool(row["preserved_previous"]),
+        "attempt_count": int(row["attempt_count"]),
+        "response_time_ms": row["response_time_ms"],
+        "created_at": int(row["created_at"]),
+        "updated_at": int(row["updated_at"]),
+    }
+
+
+def _research_enrichment_row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    return {
+        "id": int(row["id"]),
+        "registry_id": int(row["registry_id"]),
+        "status": row["status"],
+        "enrichment_source": row["enrichment_source"],
+        "target_url": row["target_url"],
+        "final_url": row["final_url"],
+        "canonical_url": row["canonical_url"],
+        "domain": row["domain"],
+        "http_status": row["http_status"],
+        "official_title": row["official_title"],
+        "site_name": row["site_name"],
+        "description": row["description"],
+        "author": row["author"],
+        "language": row["language"],
+        "license": row["license"],
+        "published_at": row["published_at"],
+        "preview_image": row["preview_image"],
+        "favicon_url": row["favicon_url"],
+        "tags": _safe_json_loads(row["tags_json"], []),
+        "provider_meta": _safe_json_loads(row["provider_meta_json"], {}),
+        "provenance": _safe_json_loads(row["provenance_json"], {}),
+        "conflicts": _safe_json_loads(row["conflicts_json"], []),
+        "redirect_chain": _safe_json_loads(row["redirect_chain_json"], []),
+        "applied_fields": _safe_json_loads(row["applied_fields_json"], []),
+        "cache_expires_at": row["cache_expires_at"],
+        "last_checked_at": int(row["last_checked_at"]),
+        "last_success_at": row["last_success_at"],
+        "last_error": row["last_error"],
+        "error_kind": row["error_kind"],
+        "preserved_previous": bool(row["preserved_previous"]),
+        "attempt_count": int(row["attempt_count"] or 1),
+        "response_time_ms": row["response_time_ms"],
+        "content_bytes": row["content_bytes"],
+        "created_at": int(row["created_at"]),
+        "updated_at": int(row["updated_at"]),
+    }
+
+
+def _research_inspection_row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    keys = set(row.keys())
+    return {
+        "id": int(row["id"]),
+        "registry_id": int(row["registry_id"]) if row["registry_id"] is not None else None,
+        "resource_name": row["resource_name"] if "resource_name" in keys else None,
+        "input_url": row["input_url"],
+        "normalized_url": row["normalized_url"],
+        "final_url": row["final_url"],
+        "domain": row["domain"],
+        "status": row["status"],
+        "http_status": row["http_status"],
+        "content_type": row["content_type"],
+        "content_bytes": row["content_bytes"],
+        "response_time_ms": row["response_time_ms"],
+        "redirect_chain": _safe_json_loads(row["redirect_chain_json"], []),
+        "security_headers": _safe_json_loads(row["security_headers_json"], {}),
+        "robots": _safe_json_loads(row["robots_json"], {}),
+        "metadata": _safe_json_loads(row["metadata_json"], {}),
+        "structured_data": _safe_json_loads(row["structured_data_json"], {}),
+        "content": _safe_json_loads(row["content_json"], {}),
+        "accessibility": _safe_json_loads(row["accessibility_json"], {}),
+        "performance": _safe_json_loads(row["performance_json"], {}),
+        "provenance": _safe_json_loads(row["provenance_json"], {}),
+        "error_message": row["error_message"],
+        "error_kind": row["error_kind"],
+        "cache_expires_at": row["cache_expires_at"],
+        "inspected_at": row["inspected_at"],
+        "last_checked_at": int(row["last_checked_at"]),
+        "preserved_previous": bool(row["preserved_previous"]),
+        "attempt_count": int(row["attempt_count"] or 1),
+        "created_at": int(row["created_at"]),
+        "updated_at": int(row["updated_at"]),
+    }
+
+
+
+def _mgmt_snapshot_row(row: sqlite3.Row) -> dict[str, Any]:
+    keys = set(row.keys())
+    return {
+        "canonical_name": row["canonical_name"],
+        "canonical_url": row["canonical_url"],
+        "normalized_url": row["normalized_url"],
+        "domain": row["domain"],
+        "resource_type": row["resource_type"],
+        "category": row["category"],
+        "subcategory": row["subcategory"],
+        "origin_scope": row["origin_scope"],
+        "confidence": float(row["confidence"] or 0),
+        "curation_status": row["curation_status"] or "active",
+        "is_pinned": bool(row["is_pinned"]) if "is_pinned" in keys else False,
+        "curator_notes": row["curator_notes"] if "curator_notes" in keys else None,
+        "user_tags": _safe_json_loads(row["user_tags_json"], []) if "user_tags_json" in keys else [],
+        "archived_at": int(row["archived_at"]) if ("archived_at" in keys and row["archived_at"] is not None) else None,
+        "deleted_at": int(row["deleted_at"]) if ("deleted_at" in keys and row["deleted_at"] is not None) else None,
+        "deleted_reason": row["deleted_reason"] if "deleted_reason" in keys else None,
+        "created_by": (row["created_by"] or "pipeline") if "created_by" in keys else "pipeline",
+        "version": int(row["version"] or 1) if "version" in keys else 1,
+    }
+
+
+def _mgmt_diff_patch(before: dict[str, Any] | None, after: dict[str, Any] | None) -> list[dict[str, Any]]:
+    if before is None or after is None:
+        return []
+    ops: list[dict[str, Any]] = []
+    all_keys = sorted(set(before.keys()) | set(after.keys()))
+    for k in all_keys:
+        if k == "version":
+            continue
+        bv = before.get(k)
+        av = after.get(k)
+        if bv != av:
+            ops.append({"op": "replace", "path": f"/{k}", "value": av})
+    return ops
+
+
+def _mgmt_write_audit(
+    conn: sqlite3.Connection,
+    registry_id: int | None,
+    action: str,
+    summary: str,
+    now_s: int,
+    *,
+    actor: str = "curator",
+    patch: list[dict[str, Any]] | None = None,
+    previous_snapshot: dict[str, Any] | None = None,
+    new_snapshot: dict[str, Any] | None = None,
+    batch_id: str | None = None,
+) -> int:
+    computed_patch = patch if patch is not None else _mgmt_diff_patch(previous_snapshot, new_snapshot)
+    cur = conn.execute(
+        """INSERT INTO resource_audit_log (
+               registry_id, action, actor, summary, patch_json,
+               previous_snapshot_json, new_snapshot_json, batch_id, created_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (
+            registry_id,
+            action,
+            actor[:64],
+            summary[:400],
+            json.dumps(computed_patch, ensure_ascii=False),
+            json.dumps(previous_snapshot, ensure_ascii=False) if previous_snapshot is not None else None,
+            json.dumps(new_snapshot, ensure_ascii=False) if new_snapshot is not None else None,
+            batch_id,
+            now_s,
+        ),
+    )
+    return int(cur.lastrowid)
+
+
+def _mgmt_audit_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    keys = set(row.keys())
+    return {
+        "id": int(row["id"]),
+        "registry_id": int(row["registry_id"]) if row["registry_id"] is not None else None,
+        "canonical_name": row["canonical_name"] if "canonical_name" in keys else None,
+        "action": row["action"],
+        "actor": row["actor"],
+        "summary": row["summary"],
+        "patch": _safe_json_loads(row["patch_json"], []),
+        "previous_snapshot": (_safe_json_loads(row["previous_snapshot_json"], {}) or None) if row["previous_snapshot_json"] else None,
+        "new_snapshot": (_safe_json_loads(row["new_snapshot_json"], {}) or None) if row["new_snapshot_json"] else None,
+        "can_rollback": bool(row["previous_snapshot_json"]) and row["registry_id"] is not None and row["action"] in (
+            "update", "archive", "unarchive", "soft_delete", "restore", "pin", "unpin", "enrich", "bulk_action"
+        ),
+        "batch_id": row["batch_id"],
+        "created_at": int(row["created_at"]),
+    }
+
+
+def _mgmt_maint_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": int(row["id"]),
+        "action": row["action"],
+        "findings": _safe_json_loads(row["findings_json"], {}),
+        "fixes_applied": int(row["fixes_applied"] or 0),
+        "duration_ms": int(row["duration_ms"] or 0),
+        "created_at": int(row["created_at"]),
+    }
+
+
+def _mgmt_recompute_evidence_counts_map(conn: sqlite3.Connection) -> tuple[dict[int, int], dict[int, int]]:
+    ev_map: dict[int, int] = {}
+    cf_map: dict[int, int] = {}
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "resource_evidence_map" in tables:
+        for r in conn.execute(
+            "SELECT registry_id, COUNT(*) AS cnt FROM resource_evidence_map WHERE status != 'suppressed' GROUP BY registry_id"
+        ).fetchall():
+            ev_map[int(r["registry_id"])] = int(r["cnt"])
+    if "evidence_conflicts" in tables:
+        for r in conn.execute(
+            "SELECT registry_id, COUNT(*) AS cnt FROM evidence_conflicts WHERE status = 'pending' GROUP BY registry_id"
+        ).fetchall():
+            cf_map[int(r["registry_id"])] = int(r["cnt"])
+    return ev_map, cf_map
+
+
+def _mgmt_fetch_item(conn: sqlite3.Connection, row: sqlite3.Row, ev_map: dict[int, int] | None = None, cf_map: dict[int, int] | None = None) -> dict[str, Any]:
+    item = _fetch_central_resource_hydrated(conn, row)
+    rid = int(row["id"])
+    if ev_map is None or cf_map is None:
+        em, cm = _mgmt_recompute_evidence_counts_map(conn)
+        ev_cnt = em.get(rid, 0)
+        cf_cnt = cm.get(rid, 0)
+    else:
+        ev_cnt = ev_map.get(rid, 0)
+        cf_cnt = cf_map.get(rid, 0)
+    item["evidence_count"] = ev_cnt
+    item["open_conflict_count"] = cf_cnt
+    return item
+
+
+def _evidence_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    keys = row.keys()
+    return {
+        "id": int(row["id"]),
+        "registry_id": int(row["registry_id"]),
+        "source_id": int(row["source_id"]),
+        "capture_id": int(row["capture_id"]),
+        "evidence_key": row["evidence_key"],
+        "stage_origin": row["stage_origin"],
+        "mention_kind": row["mention_kind"],
+        "location_type": row["location_type"],
+        "location_value": row["location_value"],
+        "timestamp_ms": int(row["timestamp_ms"]) if row["timestamp_ms"] is not None else None,
+        "frame_index": int(row["frame_index"]) if row["frame_index"] is not None else None,
+        "frame_filename": row["frame_filename"],
+        "line_number": int(row["line_number"]) if row["line_number"] is not None else None,
+        "verbatim_snippet": row["verbatim_snippet"],
+        "context_window": row["context_window"],
+        "confidence_score": float(row["confidence_score"] or 0),
+        "is_primary": bool(row["is_primary"]),
+        "is_corroborated": bool(row["is_corroborated"]),
+        "quality_flag": row["quality_flag"],
+        "status": row["status"],
+        "occurrence_count": int(row["occurrence_count"] or 1),
+        "curator_note": row["curator_note"],
+        "created_at": int(row["created_at"]),
+        "updated_at": int(row["updated_at"]),
+        "canonical_name": row["canonical_name"] if "canonical_name" in keys else None,
+        "resource_type": row["resource_type"] if "resource_type" in keys else None,
+        "category": row["category"] if "category" in keys else None,
+        "platform": row["platform"] if "platform" in keys else None,
+        "source_type": row["source_type"] if "source_type" in keys else None,
+        "capture_title": row["capture_title"] if "capture_title" in keys else None,
+        "linked_shortcode": row["linked_shortcode"] if "linked_shortcode" in keys else None,
+    }
+
+
+def _evidence_conflict_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    keys = row.keys()
+    return {
+        "id": int(row["id"]),
+        "registry_id": int(row["registry_id"]),
+        "conflict_type": row["conflict_type"],
+        "severity": row["severity"],
+        "left_evidence_id": int(row["left_evidence_id"]) if row["left_evidence_id"] is not None else None,
+        "right_evidence_id": int(row["right_evidence_id"]) if row["right_evidence_id"] is not None else None,
+        "left_value": row["left_value"],
+        "right_value": row["right_value"],
+        "explanation": row["explanation"],
+        "status": row["status"],
+        "resolution_choice": row["resolution_choice"],
+        "resolution_note": row["resolution_note"],
+        "resolved_at": int(row["resolved_at"]) if row["resolved_at"] is not None else None,
+        "created_at": int(row["created_at"]),
+        "canonical_name": row["canonical_name"] if "canonical_name" in keys else None,
+        "resource_type": row["resource_type"] if "resource_type" in keys else None,
+    }
+
+
+def _evidence_audit_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    keys = row.keys()
+    return {
+        "id": int(row["id"]),
+        "evidence_id": int(row["evidence_id"]) if row["evidence_id"] is not None else None,
+        "conflict_id": int(row["conflict_id"]) if row["conflict_id"] is not None else None,
+        "registry_id": int(row["registry_id"]) if row["registry_id"] is not None else None,
+        "action": row["action"],
+        "previous_status": row["previous_status"],
+        "new_status": row["new_status"],
+        "reason": row["reason"],
+        "created_at": int(row["created_at"]),
+        "canonical_name": row["canonical_name"] if "canonical_name" in keys else None,
+    }
+
+
+def _evidence_run_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": int(row["id"]),
+        "input_hash": row["input_hash"],
+        "trigger": row["trigger"],
+        "status": row["status"],
+        "total_evidence_count": int(row["total_evidence_count"] or 0),
+        "resources_covered": int(row["resources_covered"] or 0),
+        "resources_total": int(row["resources_total"] or 0),
+        "coverage_rate": float(row["coverage_rate"] or 0.0),
+        "verbatim_count": int(row["verbatim_count"] or 0),
+        "corroborated_resources_count": int(row["corroborated_resources_count"] or 0),
+        "conflicts_detected": int(row["conflicts_detected"] or 0),
+        "suppressed_count": int(row["suppressed_count"] or 0),
+        "warnings": _safe_json_loads(row["warnings_json"], []),
+        "processing_ms": int(row["processing_ms"] or 0),
+        "created_at": int(row["created_at"]),
+    }
+
+
+def _central_run_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": int(row["id"]),
+        "input_hash": row["input_hash"],
+        "trigger": row["trigger"],
+        "status": row["status"],
+        "input_classifications_count": int(row["input_classifications_count"] or 0),
+        "input_explicit_count": int(row["input_explicit_count"] or 0),
+        "input_implicit_count": int(row["input_implicit_count"] or 0),
+        "input_entities_count": int(row["input_entities_count"] or 0),
+        "canonical_count": int(row["canonical_count"] or 0),
+        "hybrid_count": int(row["hybrid_count"] or 0),
+        "aliases_collapsed": int(row["aliases_collapsed"] or 0),
+        "entity_links_count": int(row["entity_links_count"] or 0),
+        "source_links_count": int(row["source_links_count"] or 0),
+        "merge_candidates_count": int(row["merge_candidates_count"] or 0),
+        "auto_merges_count": int(row["auto_merges_count"] or 0),
+        "manual_merges_preserved": int(row["manual_merges_preserved"] or 0),
+        "warnings": _safe_json_loads(row["warnings_json"], []),
+        "processing_ms": int(row["processing_ms"] or 0),
+        "created_at": int(row["created_at"]),
+    }
+
+
+def _central_resource_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    keys = set(row.keys())
+    return {
+        "id": int(row["id"]),
+        "registry_key": row["registry_key"],
+        "canonical_name": row["canonical_name"],
+        "canonical_url": row["canonical_url"],
+        "normalized_url": row["normalized_url"],
+        "domain": row["domain"],
+        "resource_type": row["resource_type"],
+        "category": row["category"],
+        "subcategory": row["subcategory"],
+        "origin_scope": row["origin_scope"],
+        "confidence": float(row["confidence"] or 0),
+        "source_count": int(row["source_count"] or 0),
+        "alias_count": int(row["alias_count"] or 0),
+        "entity_count": int(row["entity_count"] or 0),
+        "explicit_count": int(row["explicit_count"] or 0),
+        "implicit_count": int(row["implicit_count"] or 0),
+        "classification_count": int(row["classification_count"] or 0),
+        "evidence_summary": _safe_json_loads(row["evidence_summary_json"], {}),
+        "signals": _safe_json_loads(row["signals_json"], []),
+        "curation_status": row["curation_status"] or "active",
+        "merged_into_id": int(row["merged_into_id"]) if row["merged_into_id"] is not None else None,
+        "primary_classification_id": int(row["primary_classification_id"]) if row["primary_classification_id"] is not None else None,
+        "implicit_canonical_id": int(row["implicit_canonical_id"]) if row["implicit_canonical_id"] is not None else None,
+        "deleted_at": int(row["deleted_at"]) if ("deleted_at" in keys and row["deleted_at"] is not None) else None,
+        "deleted_reason": row["deleted_reason"] if "deleted_reason" in keys else None,
+        "archived_at": int(row["archived_at"]) if ("archived_at" in keys and row["archived_at"] is not None) else None,
+        "is_pinned": bool(row["is_pinned"]) if "is_pinned" in keys else False,
+        "curator_notes": row["curator_notes"] if "curator_notes" in keys else None,
+        "user_tags": _safe_json_loads(row["user_tags_json"], []) if "user_tags_json" in keys else [],
+        "created_by": (row["created_by"] or "pipeline") if "created_by" in keys else "pipeline",
+        "external_metadata": (_safe_json_loads(row["external_metadata_json"], {}) or None) if ("external_metadata_json" in keys and row["external_metadata_json"]) else None,
+        "external_enriched_at": int(row["external_enriched_at"]) if ("external_enriched_at" in keys and row["external_enriched_at"] is not None) else None,
+        "version": int(row["version"] or 1) if "version" in keys else 1,
+        "created_at": int(row["created_at"]),
+        "updated_at": int(row["updated_at"]),
+    }
+
+
+def _recompute_central_resource_counts(conn: sqlite3.Connection, rid: int, now_s: int) -> None:
+    sc = int(
+        conn.execute(
+            "SELECT COUNT(DISTINCT source_id) FROM central_resource_source_links WHERE registry_id = ?",
+            (rid,),
+        ).fetchone()[0]
+    )
+    ac = int(
+        conn.execute(
+            "SELECT COUNT(*) FROM central_resource_aliases WHERE registry_id = ?",
+            (rid,),
+        ).fetchone()[0]
+    )
+    ec = int(
+        conn.execute(
+            "SELECT COUNT(DISTINCT canonical_entity_id) FROM central_resource_entity_links WHERE registry_id = ?",
+            (rid,),
+        ).fetchone()[0]
+    )
+    stages = {
+        r[0]
+        for r in conn.execute(
+            "SELECT DISTINCT stage_origin FROM central_resource_source_links WHERE registry_id = ?",
+            (rid,),
+        ).fetchall()
+    }
+    has_exp = "2a_explicit" in stages
+    has_imp = "2c_implicit" in stages
+    scope = "hybrid" if (has_exp and has_imp) else ("implicit" if has_imp and not has_exp else "explicit")
+    conn.execute(
+        """UPDATE central_resources
+           SET source_count = ?, alias_count = ?, entity_count = ?,
+               origin_scope = CASE WHEN ? IN ('explicit', 'implicit', 'hybrid') THEN ? ELSE origin_scope END,
+               updated_at = ?
+           WHERE id = ?""",
+        (sc, ac, ec, scope, scope, now_s, rid),
+    )
+
+
+def _fetch_central_resource_hydrated(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
+    item = _central_resource_row_to_dict(row)
+    rid = item["id"]
+    alias_rows = conn.execute(
+        "SELECT id, alias_kind, alias_value, normalized_value, stage_origin, is_primary, classification_id FROM central_resource_aliases WHERE registry_id = ? ORDER BY is_primary DESC, id ASC",
+        (rid,),
+    ).fetchall()
+    item["aliases"] = [
+        {
+            "id": int(ar["id"]),
+            "alias_kind": ar["alias_kind"],
+            "alias_value": ar["alias_value"],
+            "normalized_value": ar["normalized_value"],
+            "stage_origin": ar["stage_origin"],
+            "is_primary": bool(ar["is_primary"]),
+            "classification_id": int(ar["classification_id"]) if ar["classification_id"] is not None else None,
+        }
+        for ar in alias_rows
+    ]
+    src_rows = conn.execute(
+        """SELECT crsl.source_id, crsl.capture_id, crsl.stage_origin, crsl.origin_record_id, crsl.confidence,
+                  s.platform, s.source_type, s.linked_shortcode, c.title AS capture_title, s.original_input
+           FROM central_resource_source_links crsl
+           JOIN sources s ON s.id = crsl.source_id
+           JOIN captures c ON c.id = crsl.capture_id
+           WHERE crsl.registry_id = ?
+           ORDER BY crsl.confidence DESC, crsl.source_id ASC""",
+        (rid,),
+    ).fetchall()
+    item["source_links"] = [
+        {
+            "source_id": int(sr["source_id"]),
+            "capture_id": int(sr["capture_id"]),
+            "stage_origin": sr["stage_origin"],
+            "origin_record_id": int(sr["origin_record_id"]) if sr["origin_record_id"] is not None else None,
+            "confidence": float(sr["confidence"] or 0),
+            "platform": sr["platform"],
+            "source_type": sr["source_type"],
+            "linked_shortcode": sr["linked_shortcode"],
+            "capture_title": sr["capture_title"],
+            "original_input": sr["original_input"],
+        }
+        for sr in src_rows
+    ]
+    ent_rows = conn.execute(
+        """SELECT crel.canonical_entity_id, crel.match_reason, crel.similarity,
+                  ce.canonical_key, ce.canonical_name, ce.category, ce.subcategory,
+                  ce.source_count, ce.total_mentions
+           FROM central_resource_entity_links crel
+           JOIN canonical_entities ce ON ce.id = crel.canonical_entity_id
+           WHERE crel.registry_id = ?
+           ORDER BY crel.similarity DESC, ce.total_mentions DESC""",
+        (rid,),
+    ).fetchall()
+    item["entity_links"] = [
+        {
+            "canonical_entity_id": int(er["canonical_entity_id"]),
+            "match_reason": er["match_reason"],
+            "similarity": float(er["similarity"] or 0),
+            "canonical_key": er["canonical_key"],
+            "canonical_name": er["canonical_name"],
+            "category": er["category"],
+            "subcategory": er["subcategory"],
+            "source_count": int(er["source_count"] or 0),
+            "total_mentions": int(er["total_mentions"] or 0),
+        }
+        for er in ent_rows
+    ]
+    return item
+
 
 
 _SOURCES_DDL = """
@@ -772,6 +2414,2245 @@ def _source_for_media_lab_dict(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
+_VISUAL_ANALYSIS_DDL = """
+CREATE TABLE IF NOT EXISTS visual_analysis (
+  id                     INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_id              INTEGER NOT NULL UNIQUE REFERENCES sources(id) ON DELETE CASCADE,
+  capture_id             INTEGER NOT NULL REFERENCES captures(id) ON DELETE CASCADE,
+  status                 TEXT NOT NULL DEFAULT 'unavailable',
+  acquisition_status     TEXT NOT NULL DEFAULT 'unavailable',
+  acquisition_method     TEXT,
+  media_rel_path         TEXT,
+  sampling_strategy      TEXT NOT NULL DEFAULT 'scene_plus_uniform_dedup',
+  duration_seconds       REAL,
+  width                  INTEGER,
+  height                 INTEGER,
+  candidate_frames_count INTEGER NOT NULL DEFAULT 0,
+  kept_frames_count      INTEGER NOT NULL DEFAULT 0,
+  dedup_dropped_count    INTEGER NOT NULL DEFAULT 0,
+  scene_changes_detected INTEGER NOT NULL DEFAULT 0,
+  combined_ocr_text      TEXT NOT NULL DEFAULT '',
+  detected_urls_json     TEXT NOT NULL DEFAULT '[]',
+  frames_json            TEXT NOT NULL DEFAULT '[]',
+  analysis_summary_json  TEXT NOT NULL DEFAULT '{}',
+  ocr_engine             TEXT,
+  processing_ms          INTEGER NOT NULL DEFAULT 0,
+  stage_log_json         TEXT NOT NULL DEFAULT '[]',
+  last_error             TEXT,
+  preserved_previous     INTEGER NOT NULL DEFAULT 0,
+  attempt_count          INTEGER NOT NULL DEFAULT 1,
+  processed_at           INTEGER,
+  last_checked_at        INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS va_status_idx ON visual_analysis(status);
+CREATE INDEX IF NOT EXISTS va_acq_method_idx ON visual_analysis(acquisition_method);
+CREATE INDEX IF NOT EXISTS va_capture_idx ON visual_analysis(capture_id);
+CREATE INDEX IF NOT EXISTS va_checked_idx ON visual_analysis(last_checked_at DESC);
+"""
+
+_VALID_VISUAL_STATUSES = {"completed", "partial", "unavailable", "failed"}
+
+
+def _ensure_visual_analysis_schema(conn: sqlite3.Connection) -> None:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "visual_analysis" not in tables:
+        conn.executescript(_VISUAL_ANALYSIS_DDL)
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
+def _visual_analysis_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    keys = row.keys()
+    return {
+        "id": int(row["id"]),
+        "source_id": int(row["source_id"]),
+        "capture_id": int(row["capture_id"]),
+        "status": row["status"],
+        "acquisition_status": row["acquisition_status"],
+        "acquisition_method": row["acquisition_method"],
+        "media_rel_path": row["media_rel_path"],
+        "sampling_strategy": row["sampling_strategy"],
+        "duration_seconds": float(row["duration_seconds"]) if row["duration_seconds"] is not None else None,
+        "width": int(row["width"]) if row["width"] is not None else None,
+        "height": int(row["height"]) if row["height"] is not None else None,
+        "candidate_frames_count": int(row["candidate_frames_count"] or 0),
+        "kept_frames_count": int(row["kept_frames_count"] or 0),
+        "dedup_dropped_count": int(row["dedup_dropped_count"] or 0),
+        "scene_changes_detected": int(row["scene_changes_detected"] or 0),
+        "combined_ocr_text": row["combined_ocr_text"] or "",
+        "detected_urls": _parse_json_list(row["detected_urls_json"]),
+        "frames": _parse_json_list(row["frames_json"]),
+        "analysis_summary": _parse_json_obj(row["analysis_summary_json"], {}),
+        "ocr_engine": row["ocr_engine"],
+        "processing_ms": int(row["processing_ms"] or 0),
+        "stage_log": _parse_json_list(row["stage_log_json"]),
+        "last_error": row["last_error"],
+        "preserved_previous": bool(row["preserved_previous"]),
+        "attempt_count": int(row["attempt_count"] or 1),
+        "processed_at": int(row["processed_at"]) if row["processed_at"] is not None else None,
+        "last_checked_at": int(row["last_checked_at"]),
+        "platform": row["platform"] if "platform" in keys else None,
+        "source_type": row["source_type"] if "source_type" in keys else None,
+        "original_input": row["original_input"] if "original_input" in keys else None,
+        "normalized_url": row["normalized_url"] if "normalized_url" in keys else None,
+        "canonical_key": row["canonical_key"] if "canonical_key" in keys else None,
+        "linked_shortcode": row["linked_shortcode"] if "linked_shortcode" in keys else None,
+        "capture_title": row["capture_title"] if "capture_title" in keys else None,
+        "capture_input_kind": row["capture_input_kind"] if "capture_input_kind" in keys else None,
+        "capture_original_filename": row["capture_original_filename"] if "capture_original_filename" in keys else None,
+    }
+
+
+def _source_for_visual_lab_dict(row: sqlite3.Row) -> dict[str, Any]:
+    prev = None
+    if row["prev_id"] is not None:
+        prev = {
+            "status": row["prev_status"],
+            "acquisition_status": row["prev_acquisition_status"],
+            "acquisition_method": row["prev_acquisition_method"],
+            "media_rel_path": row["prev_media_rel_path"],
+            "sampling_strategy": row["prev_sampling_strategy"],
+            "duration_seconds": float(row["prev_duration_seconds"]) if row["prev_duration_seconds"] is not None else None,
+            "width": int(row["prev_width"]) if row["prev_width"] is not None else None,
+            "height": int(row["prev_height"]) if row["prev_height"] is not None else None,
+            "candidate_frames_count": int(row["prev_candidate_frames_count"] or 0),
+            "kept_frames_count": int(row["prev_kept_frames_count"] or 0),
+            "dedup_dropped_count": int(row["prev_dedup_dropped_count"] or 0),
+            "scene_changes_detected": int(row["prev_scene_changes_detected"] or 0),
+            "combined_ocr_text": row["prev_combined_ocr_text"] or "",
+            "detected_urls": _parse_json_list(row["prev_detected_urls_json"]),
+            "frames": _parse_json_list(row["prev_frames_json"]),
+            "analysis_summary": _parse_json_obj(row["prev_analysis_summary_json"], {}),
+            "ocr_engine": row["prev_ocr_engine"],
+            "processed_at": int(row["prev_processed_at"]) if row["prev_processed_at"] is not None else None,
+            "last_error": row["prev_last_error"],
+        }
+    return {
+        "source": {
+            "id": int(row["id"]),
+            "capture_id": int(row["capture_id"]),
+            "platform": row["platform"],
+            "source_type": row["source_type"],
+            "original_input": row["original_input"],
+            "normalized_url": row["normalized_url"],
+            "linked_shortcode": row["linked_shortcode"],
+            "capture_input_kind": row["capture_input_kind"],
+            "capture_stored_filename": row["capture_stored_filename"],
+            "capture_original_filename": row["capture_original_filename"],
+            "capture_mime_type": row["capture_mime_type"],
+            "capture_title": row["capture_title"],
+            "item_media_path": row["item_media_path"],
+        },
+        "previous": prev,
+    }
+
+
+_WEB_EXTRACTIONS_DDL = """
+CREATE TABLE IF NOT EXISTS web_extractions (
+  id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_id          INTEGER NOT NULL UNIQUE REFERENCES sources(id) ON DELETE CASCADE,
+  capture_id         INTEGER NOT NULL REFERENCES captures(id) ON DELETE CASCADE,
+  status             TEXT NOT NULL DEFAULT 'unavailable',
+  provider           TEXT,
+  title              TEXT,
+  author             TEXT,
+  site_name          TEXT,
+  canonical_url      TEXT,
+  published_at       TEXT,
+  language           TEXT,
+  excerpt            TEXT,
+  clean_text         TEXT NOT NULL DEFAULT '',
+  word_count         INTEGER NOT NULL DEFAULT 0,
+  reading_time_min   INTEGER NOT NULL DEFAULT 0,
+  structure_json     TEXT NOT NULL DEFAULT '{}',
+  links_json         TEXT NOT NULL DEFAULT '[]',
+  media_refs_json    TEXT NOT NULL DEFAULT '[]',
+  social_meta_json   TEXT,
+  provenance_json    TEXT NOT NULL DEFAULT '{}',
+  http_status        INTEGER,
+  final_url          TEXT,
+  cache_ttl_seconds  INTEGER NOT NULL DEFAULT 86400,
+  cached_until       INTEGER,
+  extracted_at       INTEGER,
+  last_checked_at    INTEGER NOT NULL,
+  last_error         TEXT,
+  preserved_previous INTEGER NOT NULL DEFAULT 0,
+  attempt_count      INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS we_status_idx ON web_extractions(status);
+CREATE INDEX IF NOT EXISTS we_provider_idx ON web_extractions(provider);
+CREATE INDEX IF NOT EXISTS we_capture_idx ON web_extractions(capture_id);
+CREATE INDEX IF NOT EXISTS we_checked_idx ON web_extractions(last_checked_at DESC);
+"""
+
+_VALID_WEB_STATUSES = {"extracted", "partial", "unavailable", "failed"}
+
+
+def _ensure_web_extractions_schema(conn: sqlite3.Connection) -> None:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "web_extractions" not in tables:
+        conn.executescript(_WEB_EXTRACTIONS_DDL)
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
+def _web_extraction_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    keys = row.keys()
+    social = None
+    if row["social_meta_json"]:
+        try:
+            s = json.loads(row["social_meta_json"])
+            social = s if isinstance(s, dict) else None
+        except Exception:
+            social = None
+    return {
+        "id": int(row["id"]),
+        "source_id": int(row["source_id"]),
+        "capture_id": int(row["capture_id"]),
+        "status": row["status"],
+        "provider": row["provider"],
+        "title": row["title"],
+        "author": row["author"],
+        "site_name": row["site_name"],
+        "canonical_url": row["canonical_url"],
+        "published_at": row["published_at"],
+        "language": row["language"],
+        "excerpt": row["excerpt"],
+        "clean_text": row["clean_text"] or "",
+        "word_count": int(row["word_count"] or 0),
+        "reading_time_min": int(row["reading_time_min"] or 0),
+        "structure": _parse_json_obj(row["structure_json"], {"headings": [], "paragraph_count": 0, "list_item_count": 0, "code_block_count": 0, "table_count": 0}),
+        "links": _parse_json_list(row["links_json"]),
+        "media_refs": _parse_json_list(row["media_refs_json"]),
+        "social_meta": social,
+        "provenance": _parse_json_obj(row["provenance_json"], {}),
+        "http_status": int(row["http_status"]) if row["http_status"] is not None else None,
+        "final_url": row["final_url"],
+        "cache_ttl_seconds": int(row["cache_ttl_seconds"] or 86400),
+        "cached_until": int(row["cached_until"]) if row["cached_until"] is not None else None,
+        "extracted_at": int(row["extracted_at"]) if row["extracted_at"] is not None else None,
+        "last_checked_at": int(row["last_checked_at"]),
+        "last_error": row["last_error"],
+        "preserved_previous": bool(row["preserved_previous"]),
+        "attempt_count": int(row["attempt_count"] or 1),
+        "platform": row["platform"] if "platform" in keys else None,
+        "source_type": row["source_type"] if "source_type" in keys else None,
+        "original_input": row["original_input"] if "original_input" in keys else None,
+        "normalized_url": row["normalized_url"] if "normalized_url" in keys else None,
+        "canonical_key": row["canonical_key"] if "canonical_key" in keys else None,
+        "linked_shortcode": row["linked_shortcode"] if "linked_shortcode" in keys else None,
+        "capture_title": row["capture_title"] if "capture_title" in keys else None,
+    }
+
+
+_UNIVERSAL_MEDIA_DDL = """
+CREATE TABLE IF NOT EXISTS universal_media_extractions (
+  id                          INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_id                   INTEGER NOT NULL UNIQUE REFERENCES sources(id) ON DELETE CASCADE,
+  capture_id                  INTEGER NOT NULL REFERENCES captures(id) ON DELETE CASCADE,
+  status                      TEXT NOT NULL DEFAULT 'failed',
+  metadata_status             TEXT NOT NULL DEFAULT 'unavailable',
+  text_status                 TEXT NOT NULL DEFAULT 'unavailable',
+  attachment_discovery_status TEXT NOT NULL DEFAULT 'none_found',
+  media_persistence_status    TEXT NOT NULL DEFAULT 'none',
+  adapter_used                TEXT,
+  metadata_json               TEXT NOT NULL DEFAULT '{}',
+  text_json                   TEXT NOT NULL DEFAULT '{}',
+  images_json                 TEXT NOT NULL DEFAULT '[]',
+  video_audio_json            TEXT NOT NULL DEFAULT '[]',
+  attachments_json            TEXT NOT NULL DEFAULT '[]',
+  diagnostics_json            TEXT NOT NULL DEFAULT '{}',
+  budgets_json                TEXT NOT NULL DEFAULT '{}',
+  persistence_summary_json    TEXT NOT NULL DEFAULT '{}',
+  media_count                 INTEGER NOT NULL DEFAULT 0,
+  images_count                INTEGER NOT NULL DEFAULT 0,
+  video_audio_count           INTEGER NOT NULL DEFAULT 0,
+  text_word_count             INTEGER NOT NULL DEFAULT 0,
+  http_status                 INTEGER,
+  final_url                   TEXT,
+  last_error                  TEXT,
+  extracted_at                INTEGER,
+  last_checked_at             INTEGER NOT NULL,
+  attempt_count               INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS ume_status_idx ON universal_media_extractions(status);
+CREATE INDEX IF NOT EXISTS ume_capture_idx ON universal_media_extractions(capture_id);
+CREATE INDEX IF NOT EXISTS ume_checked_idx ON universal_media_extractions(last_checked_at DESC);
+
+CREATE TABLE IF NOT EXISTS universal_attachments (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_id        INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+  capture_id       INTEGER NOT NULL REFERENCES captures(id) ON DELETE CASCADE,
+  order_index      INTEGER NOT NULL DEFAULT 0,
+  media_type       TEXT NOT NULL,
+  mime_type        TEXT,
+  width            INTEGER,
+  height           INTEGER,
+  duration_seconds REAL,
+  file_size_bytes  INTEGER,
+  source_url       TEXT NOT NULL,
+  local_rel_path   TEXT,
+  title_or_alt     TEXT,
+  provenance       TEXT,
+  download_state   TEXT NOT NULL DEFAULT 'queued',
+  download_error   TEXT,
+  skip_reason      TEXT,
+  attempt_count    INTEGER NOT NULL DEFAULT 0,
+  last_attempt_at  INTEGER,
+  sha256           TEXT,
+  UNIQUE(source_id, source_url)
+);
+CREATE INDEX IF NOT EXISTS ua_source_order_idx ON universal_attachments(source_id, order_index);
+CREATE INDEX IF NOT EXISTS ua_state_idx ON universal_attachments(download_state);
+
+CREATE TABLE IF NOT EXISTS universal_domain_cooldowns (
+  domain              TEXT PRIMARY KEY,
+  cooldown_until      INTEGER NOT NULL,
+  retry_after_seconds INTEGER NOT NULL DEFAULT 0,
+  reason              TEXT,
+  hit_count           INTEGER NOT NULL DEFAULT 1,
+  last_error          TEXT,
+  updated_at          INTEGER NOT NULL
+);
+"""
+
+_VALID_UNIVERSAL_MEDIA_STATUSES = {
+    "fully_extracted",
+    "partial",
+    "metadata_only",
+    "content_only",
+    "authentication_required",
+    "blocked_external",
+    "unsupported",
+    "failed",
+}
+
+
+def _ensure_universal_media_schema(conn: sqlite3.Connection) -> None:
+    conn.executescript(_UNIVERSAL_MEDIA_DDL)
+    existing_cols = {r[1] for r in conn.execute("PRAGMA table_info(universal_media_extractions)").fetchall()}
+    migrations = [
+        ("metadata_status", "TEXT NOT NULL DEFAULT 'unavailable'"),
+        ("text_status", "TEXT NOT NULL DEFAULT 'unavailable'"),
+        ("attachment_discovery_status", "TEXT NOT NULL DEFAULT 'none_found'"),
+        ("media_persistence_status", "TEXT NOT NULL DEFAULT 'none'"),
+        ("budgets_json", "TEXT NOT NULL DEFAULT '{}'"),
+        ("persistence_summary_json", "TEXT NOT NULL DEFAULT '{}'"),
+    ]
+    for col, ddl_def in migrations:
+        if col not in existing_cols:
+            conn.execute(f"ALTER TABLE universal_media_extractions ADD COLUMN {col} {ddl_def}")
+    conn.execute("PRAGMA foreign_keys = ON")
+
+
+def _universal_media_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    keys = row.keys()
+    return {
+        "id": int(row["id"]),
+        "source_id": int(row["source_id"]),
+        "capture_id": int(row["capture_id"]),
+        "status": row["status"],
+        "metadata_status": row["metadata_status"] if "metadata_status" in keys else "unavailable",
+        "text_status": row["text_status"] if "text_status" in keys else "unavailable",
+        "attachment_discovery_status": row["attachment_discovery_status"] if "attachment_discovery_status" in keys else "none_found",
+        "media_persistence_status": row["media_persistence_status"] if "media_persistence_status" in keys else "none",
+        "adapter_used": row["adapter_used"],
+        "metadata": _parse_json_obj(row["metadata_json"], {}),
+        "text": _parse_json_obj(row["text_json"], {}),
+        "images": _parse_json_list(row["images_json"]),
+        "video_audio": _parse_json_list(row["video_audio_json"]),
+        "attachments": _parse_json_list(row["attachments_json"]),
+        "diagnostics": _parse_json_obj(row["diagnostics_json"], {}),
+        "budgets": _parse_json_obj(row["budgets_json"], {}) if "budgets_json" in keys else {},
+        "persistence_summary": _parse_json_obj(row["persistence_summary_json"], {}) if "persistence_summary_json" in keys else {},
+        "media_count": int(row["media_count"] or 0),
+        "images_count": int(row["images_count"] or 0),
+        "video_audio_count": int(row["video_audio_count"] or 0),
+        "text_word_count": int(row["text_word_count"] or 0),
+        "http_status": int(row["http_status"]) if row["http_status"] is not None else None,
+        "final_url": row["final_url"],
+        "last_error": row["last_error"],
+        "extracted_at": int(row["extracted_at"]) if row["extracted_at"] is not None else None,
+        "last_checked_at": int(row["last_checked_at"]),
+        "attempt_count": int(row["attempt_count"] or 1),
+        "platform": row["platform"] if "platform" in keys else None,
+        "source_type": row["source_type"] if "source_type" in keys else None,
+        "original_input": row["original_input"] if "original_input" in keys else None,
+        "normalized_url": row["normalized_url"] if "normalized_url" in keys else None,
+        "canonical_key": row["canonical_key"] if "canonical_key" in keys else None,
+        "capture_title": row["capture_title"] if "capture_title" in keys else None,
+    }
+
+
+def _source_for_web_lab_dict(row: sqlite3.Row) -> dict[str, Any]:
+    prev = None
+    if row["prev_id"] is not None:
+        social = None
+        if row["prev_social_meta_json"]:
+            try:
+                s = json.loads(row["prev_social_meta_json"])
+                social = s if isinstance(s, dict) else None
+            except Exception:
+                social = None
+        prev = {
+            "status": row["prev_status"],
+            "provider": row["prev_provider"],
+            "title": row["prev_title"],
+            "author": row["prev_author"],
+            "site_name": row["prev_site_name"],
+            "canonical_url": row["prev_canonical_url"],
+            "published_at": row["prev_published_at"],
+            "language": row["prev_language"],
+            "excerpt": row["prev_excerpt"],
+            "clean_text": row["prev_clean_text"] or "",
+            "word_count": int(row["prev_word_count"] or 0),
+            "reading_time_min": int(row["prev_reading_time_min"] or 0),
+            "structure": _parse_json_obj(row["prev_structure_json"], {"headings": [], "paragraph_count": 0, "list_item_count": 0, "code_block_count": 0, "table_count": 0}),
+            "links": _parse_json_list(row["prev_links_json"]),
+            "media_refs": _parse_json_list(row["prev_media_refs_json"]),
+            "social_meta": social,
+            "provenance": _parse_json_obj(row["prev_provenance_json"], {}),
+            "http_status": int(row["prev_http_status"]) if row["prev_http_status"] is not None else None,
+            "final_url": row["prev_final_url"],
+            "cached_until": int(row["prev_cached_until"]) if row["prev_cached_until"] is not None else None,
+            "extracted_at": int(row["prev_extracted_at"]) if row["prev_extracted_at"] is not None else None,
+            "last_error": row["prev_last_error"],
+        }
+    return {
+        "source": {
+            "id": int(row["id"]),
+            "capture_id": int(row["capture_id"]),
+            "platform": row["platform"],
+            "source_type": row["source_type"],
+            "original_input": row["original_input"],
+            "normalized_url": row["normalized_url"],
+            "linked_shortcode": row["linked_shortcode"],
+            "capture_input_kind": row["capture_input_kind"],
+            "capture_title": row["capture_title"],
+            "ig_author": row["ig_author"],
+            "ig_author_name": row["ig_author_name"],
+            "ig_caption": row["ig_caption"],
+            "ig_permalink": row["ig_permalink"],
+            "ig_published_at": int(row["ig_published_at"]) if row["ig_published_at"] is not None else None,
+            "ig_thumb_path": row["ig_thumb_path"],
+        },
+        "previous": prev,
+    }
+
+
+_REPO_DOC_DDL = """
+CREATE TABLE IF NOT EXISTS repo_doc_extractions (
+  id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_id          INTEGER NOT NULL UNIQUE REFERENCES sources(id) ON DELETE CASCADE,
+  capture_id         INTEGER NOT NULL REFERENCES captures(id) ON DELETE CASCADE,
+  kind               TEXT NOT NULL DEFAULT 'document',
+  status             TEXT NOT NULL DEFAULT 'unavailable',
+  provider           TEXT,
+  title              TEXT,
+  description        TEXT,
+  owner_or_author    TEXT,
+  format_label       TEXT,
+  language           TEXT,
+  license            TEXT,
+  default_branch     TEXT,
+  canonical_url      TEXT,
+  clean_text         TEXT NOT NULL DEFAULT '',
+  excerpt            TEXT,
+  word_count         INTEGER NOT NULL DEFAULT 0,
+  char_count         INTEGER NOT NULL DEFAULT 0,
+  line_count         INTEGER NOT NULL DEFAULT 0,
+  page_count         INTEGER,
+  reading_time_min   INTEGER NOT NULL DEFAULT 0,
+  file_count         INTEGER NOT NULL DEFAULT 0,
+  file_size_bytes    INTEGER,
+  repo_meta_json     TEXT,
+  doc_meta_json      TEXT,
+  structure_json     TEXT NOT NULL DEFAULT '{}',
+  file_tree_json     TEXT NOT NULL DEFAULT '[]',
+  links_json         TEXT NOT NULL DEFAULT '[]',
+  provenance_json    TEXT NOT NULL DEFAULT '{}',
+  http_status        INTEGER,
+  final_url          TEXT,
+  cache_ttl_seconds  INTEGER NOT NULL DEFAULT 86400,
+  cached_until       INTEGER,
+  extracted_at       INTEGER,
+  last_checked_at    INTEGER NOT NULL,
+  last_error         TEXT,
+  preserved_previous INTEGER NOT NULL DEFAULT 0,
+  attempt_count      INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS rd_kind_idx ON repo_doc_extractions(kind);
+CREATE INDEX IF NOT EXISTS rd_status_idx ON repo_doc_extractions(status);
+CREATE INDEX IF NOT EXISTS rd_provider_idx ON repo_doc_extractions(provider);
+CREATE INDEX IF NOT EXISTS rd_capture_idx ON repo_doc_extractions(capture_id);
+CREATE INDEX IF NOT EXISTS rd_checked_idx ON repo_doc_extractions(last_checked_at DESC);
+"""
+
+_VALID_REPO_DOC_STATUSES = {"extracted", "partial", "unavailable", "failed"}
+_VALID_REPO_DOC_KINDS = {"repository", "document"}
+_DEFAULT_RD_STRUCT = {
+    "headings": [],
+    "paragraph_count": 0,
+    "list_item_count": 0,
+    "code_block_count": 0,
+    "table_count": 0,
+    "code_languages": [],
+}
+
+
+def _ensure_repo_doc_schema(conn: sqlite3.Connection) -> None:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "repo_doc_extractions" not in tables:
+        conn.executescript(_REPO_DOC_DDL)
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
+def _parse_optional_json_obj(raw: Any) -> dict[str, Any] | None:
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else None
+    except Exception:
+        return None
+
+
+def _repo_doc_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    keys = row.keys()
+    return {
+        "id": int(row["id"]),
+        "source_id": int(row["source_id"]),
+        "capture_id": int(row["capture_id"]),
+        "kind": row["kind"],
+        "status": row["status"],
+        "provider": row["provider"],
+        "title": row["title"],
+        "description": row["description"],
+        "owner_or_author": row["owner_or_author"],
+        "format_label": row["format_label"],
+        "language": row["language"],
+        "license": row["license"],
+        "default_branch": row["default_branch"],
+        "canonical_url": row["canonical_url"],
+        "clean_text": row["clean_text"] or "",
+        "excerpt": row["excerpt"],
+        "word_count": int(row["word_count"] or 0),
+        "char_count": int(row["char_count"] or 0),
+        "line_count": int(row["line_count"] or 0),
+        "page_count": int(row["page_count"]) if row["page_count"] is not None else None,
+        "reading_time_min": int(row["reading_time_min"] or 0),
+        "file_count": int(row["file_count"] or 0),
+        "file_size_bytes": int(row["file_size_bytes"]) if row["file_size_bytes"] is not None else None,
+        "repo_meta": _parse_optional_json_obj(row["repo_meta_json"]),
+        "doc_meta": _parse_optional_json_obj(row["doc_meta_json"]),
+        "structure": _parse_json_obj(row["structure_json"], _DEFAULT_RD_STRUCT),
+        "file_tree": _parse_json_list(row["file_tree_json"]),
+        "links": _parse_json_list(row["links_json"]),
+        "provenance": _parse_json_obj(row["provenance_json"], {}),
+        "http_status": int(row["http_status"]) if row["http_status"] is not None else None,
+        "final_url": row["final_url"],
+        "cache_ttl_seconds": int(row["cache_ttl_seconds"] or 86400),
+        "cached_until": int(row["cached_until"]) if row["cached_until"] is not None else None,
+        "extracted_at": int(row["extracted_at"]) if row["extracted_at"] is not None else None,
+        "last_checked_at": int(row["last_checked_at"]),
+        "last_error": row["last_error"],
+        "preserved_previous": bool(row["preserved_previous"]),
+        "attempt_count": int(row["attempt_count"] or 1),
+        "platform": row["platform"] if "platform" in keys else None,
+        "source_type": row["source_type"] if "source_type" in keys else None,
+        "original_input": row["original_input"] if "original_input" in keys else None,
+        "normalized_url": row["normalized_url"] if "normalized_url" in keys else None,
+        "canonical_key": row["canonical_key"] if "canonical_key" in keys else None,
+        "linked_shortcode": row["linked_shortcode"] if "linked_shortcode" in keys else None,
+        "capture_title": row["capture_title"] if "capture_title" in keys else None,
+        "capture_input_kind": row["capture_input_kind"] if "capture_input_kind" in keys else None,
+        "capture_original_filename": row["capture_original_filename"] if "capture_original_filename" in keys else None,
+    }
+
+
+def _source_for_repo_doc_dict(row: sqlite3.Row) -> dict[str, Any]:
+    prev = None
+    if row["prev_id"] is not None:
+        prev = {
+            "kind": row["prev_kind"],
+            "status": row["prev_status"],
+            "provider": row["prev_provider"],
+            "title": row["prev_title"],
+            "description": row["prev_description"],
+            "owner_or_author": row["prev_owner_or_author"],
+            "format_label": row["prev_format_label"],
+            "language": row["prev_language"],
+            "license": row["prev_license"],
+            "default_branch": row["prev_default_branch"],
+            "canonical_url": row["prev_canonical_url"],
+            "clean_text": row["prev_clean_text"] or "",
+            "excerpt": row["prev_excerpt"],
+            "word_count": int(row["prev_word_count"] or 0),
+            "char_count": int(row["prev_char_count"] or 0),
+            "line_count": int(row["prev_line_count"] or 0),
+            "page_count": int(row["prev_page_count"]) if row["prev_page_count"] is not None else None,
+            "reading_time_min": int(row["prev_reading_time_min"] or 0),
+            "file_count": int(row["prev_file_count"] or 0),
+            "file_size_bytes": int(row["prev_file_size_bytes"]) if row["prev_file_size_bytes"] is not None else None,
+            "repo_meta": _parse_optional_json_obj(row["prev_repo_meta_json"]),
+            "doc_meta": _parse_optional_json_obj(row["prev_doc_meta_json"]),
+            "structure": _parse_json_obj(row["prev_structure_json"], _DEFAULT_RD_STRUCT),
+            "file_tree": _parse_json_list(row["prev_file_tree_json"]),
+            "links": _parse_json_list(row["prev_links_json"]),
+            "provenance": _parse_json_obj(row["prev_provenance_json"], {}),
+            "http_status": int(row["prev_http_status"]) if row["prev_http_status"] is not None else None,
+            "final_url": row["prev_final_url"],
+            "cached_until": int(row["prev_cached_until"]) if row["prev_cached_until"] is not None else None,
+            "extracted_at": int(row["prev_extracted_at"]) if row["prev_extracted_at"] is not None else None,
+            "last_error": row["prev_last_error"],
+        }
+    return {
+        "source": {
+            "id": int(row["id"]),
+            "capture_id": int(row["capture_id"]),
+            "platform": row["platform"],
+            "source_type": row["source_type"],
+            "original_input": row["original_input"],
+            "normalized_url": row["normalized_url"],
+            "linked_shortcode": row["linked_shortcode"],
+            "capture_input_kind": row["capture_input_kind"],
+            "capture_title": row["capture_title"],
+            "capture_original_filename": row["capture_original_filename"],
+            "capture_stored_filename": row["capture_stored_filename"],
+            "capture_mime_type": row["capture_mime_type"],
+            "capture_file_ext": row["capture_file_ext"],
+            "capture_file_size_bytes": int(row["capture_file_size_bytes"]) if row["capture_file_size_bytes"] is not None else None,
+        },
+        "previous": prev,
+    }
+
+
+_UNDERSTANDING_DDL = """
+CREATE TABLE IF NOT EXISTS content_understanding (
+  id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_id          INTEGER NOT NULL UNIQUE REFERENCES sources(id) ON DELETE CASCADE,
+  capture_id         INTEGER NOT NULL REFERENCES captures(id) ON DELETE CASCADE,
+  status             TEXT NOT NULL DEFAULT 'insufficient_content',
+  input_hash         TEXT,
+  summary_provider   TEXT,
+  ner_provider       TEXT,
+  headline           TEXT,
+  brief_summary      TEXT,
+  detailed_summary   TEXT,
+  topics_json        TEXT NOT NULL DEFAULT '[]',
+  keywords_json      TEXT NOT NULL DEFAULT '[]',
+  entities_json      TEXT NOT NULL DEFAULT '{}',
+  insights_json      TEXT NOT NULL DEFAULT '{}',
+  signals_json       TEXT NOT NULL DEFAULT '[]',
+  provenance_json    TEXT NOT NULL DEFAULT '{}',
+  total_input_chars  INTEGER NOT NULL DEFAULT 0,
+  total_input_words  INTEGER NOT NULL DEFAULT 0,
+  processing_ms      INTEGER NOT NULL DEFAULT 0,
+  analyzed_at        INTEGER,
+  last_checked_at    INTEGER NOT NULL,
+  last_error         TEXT,
+  preserved_previous INTEGER NOT NULL DEFAULT 0,
+  attempt_count      INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS cu_status_idx ON content_understanding(status);
+CREATE INDEX IF NOT EXISTS cu_capture_idx ON content_understanding(capture_id);
+CREATE INDEX IF NOT EXISTS cu_checked_idx ON content_understanding(last_checked_at DESC);
+"""
+
+_VALID_CU_STATUSES = {"completed", "partial", "insufficient_content", "failed"}
+_DEFAULT_CU_ENTITIES = {"people": [], "organizations": [], "locations": [], "misc": []}
+_DEFAULT_CU_INSIGHTS = {
+    "content_category": "insufficient_content",
+    "tone": "unknown",
+    "key_points": [],
+    "actionable_items": [],
+    "questions_raised": [],
+    "mentioned_urls": [],
+    "code_and_tech": [],
+    "headings_used": [],
+    "readability": {
+        "word_count": 0,
+        "unique_word_ratio": 0,
+        "sentence_count": 0,
+        "avg_sentence_length": 0,
+        "estimated_reading_min": 0,
+        "repetition_detected": False,
+    },
+}
+
+
+def _ensure_understanding_schema(conn: sqlite3.Connection) -> None:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "content_understanding" not in tables:
+        conn.executescript(_UNDERSTANDING_DDL)
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
+def _understanding_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    keys = row.keys()
+    return {
+        "id": int(row["id"]),
+        "source_id": int(row["source_id"]),
+        "capture_id": int(row["capture_id"]),
+        "status": row["status"],
+        "input_hash": row["input_hash"],
+        "summary_provider": row["summary_provider"],
+        "ner_provider": row["ner_provider"],
+        "headline": row["headline"],
+        "brief_summary": row["brief_summary"],
+        "detailed_summary": row["detailed_summary"],
+        "topics": _parse_json_list(row["topics_json"]),
+        "keywords": _parse_json_list(row["keywords_json"]),
+        "entities": _parse_json_obj(row["entities_json"], _DEFAULT_CU_ENTITIES),
+        "insights": _parse_json_obj(row["insights_json"], _DEFAULT_CU_INSIGHTS),
+        "signals": _parse_json_list(row["signals_json"]),
+        "provenance": _parse_json_obj(row["provenance_json"], {}),
+        "total_input_chars": int(row["total_input_chars"] or 0),
+        "total_input_words": int(row["total_input_words"] or 0),
+        "processing_ms": int(row["processing_ms"] or 0),
+        "analyzed_at": int(row["analyzed_at"]) if row["analyzed_at"] is not None else None,
+        "last_checked_at": int(row["last_checked_at"]),
+        "last_error": row["last_error"],
+        "preserved_previous": bool(row["preserved_previous"]),
+        "attempt_count": int(row["attempt_count"] or 1),
+        "platform": row["platform"] if "platform" in keys else None,
+        "source_type": row["source_type"] if "source_type" in keys else None,
+        "original_input": row["original_input"] if "original_input" in keys else None,
+        "normalized_url": row["normalized_url"] if "normalized_url" in keys else None,
+        "linked_shortcode": row["linked_shortcode"] if "linked_shortcode" in keys else None,
+        "capture_title": row["capture_title"] if "capture_title" in keys else None,
+        "capture_original_filename": row["capture_original_filename"] if "capture_original_filename" in keys else None,
+    }
+
+
+def _extract_heading_texts(struct_json: Any) -> list[str]:
+    obj = _parse_json_obj(struct_json, {})
+    hs = obj.get("headings")
+    if not isinstance(hs, list):
+        return []
+    out: list[str] = []
+    for h in hs[:25]:
+        if isinstance(h, dict) and h.get("text"):
+            out.append(str(h["text"]).strip())
+    return out
+
+
+def _extract_link_urls(links_json: Any) -> list[str]:
+    items = _parse_json_list(links_json)
+    out: list[str] = []
+    for lk in items[:40]:
+        if isinstance(lk, dict) and lk.get("url"):
+            out.append(str(lk["url"]).strip())
+        elif isinstance(lk, str):
+            out.append(lk.strip())
+    return out
+
+
+def _signal_bundle_dict(row: sqlite3.Row) -> dict[str, Any]:
+    prev = None
+    if row["prev_id"] is not None:
+        prev = {
+            "status": row["prev_status"],
+            "input_hash": row["prev_input_hash"],
+            "summary_provider": row["prev_summary_provider"],
+            "ner_provider": row["prev_ner_provider"],
+            "headline": row["prev_headline"],
+            "brief_summary": row["prev_brief_summary"],
+            "detailed_summary": row["prev_detailed_summary"],
+            "topics": _parse_json_list(row["prev_topics_json"]),
+            "keywords": _parse_json_list(row["prev_keywords_json"]),
+            "entities": _parse_json_obj(row["prev_entities_json"], _DEFAULT_CU_ENTITIES),
+            "insights": _parse_json_obj(row["prev_insights_json"], _DEFAULT_CU_INSIGHTS),
+            "signals": _parse_json_list(row["prev_signals_json"]),
+            "provenance": _parse_json_obj(row["prev_provenance_json"], {}),
+            "total_input_chars": int(row["prev_total_input_chars"] or 0),
+            "total_input_words": int(row["prev_total_input_words"] or 0),
+            "processing_ms": int(row["prev_processing_ms"] or 0),
+            "analyzed_at": int(row["prev_analyzed_at"]) if row["prev_analyzed_at"] is not None else None,
+            "last_error": row["prev_last_error"],
+        }
+
+    repo_meta = _parse_json_obj(row["rd_repo_meta_json"], {})
+    langs_obj = repo_meta.get("languages")
+    rd_languages = list(langs_obj.keys())[:15] if isinstance(langs_obj, dict) else []
+    rd_topics = [str(x) for x in (repo_meta.get("topics") or [])][:20] if isinstance(repo_meta.get("topics"), list) else []
+    rd_manifests = [str(x) for x in (repo_meta.get("manifests") or [])][:15] if isinstance(repo_meta.get("manifests"), list) else []
+    rd_deps = [str(x) for x in (repo_meta.get("dependencies") or [])][:30] if isinstance(repo_meta.get("dependencies"), list) else []
+    ocr_urls = [str(u) for u in _parse_json_list(row["va_urls_json"]) if isinstance(u, str)][:30]
+
+    return {
+        "source": {
+            "source_id": int(row["id"]),
+            "capture_id": int(row["capture_id"]),
+            "platform": row["platform"],
+            "source_type": row["source_type"],
+            "original_input": row["original_input"],
+            "normalized_url": row["normalized_url"],
+            "linked_shortcode": row["linked_shortcode"],
+            "capture_title": row["capture_title"],
+            "capture_notes": row["capture_notes"],
+            "capture_original_filename": row["capture_original_filename"],
+            "meta_title": row["meta_title"],
+            "meta_description": row["meta_description"],
+            "meta_author": row["meta_author"],
+            "meta_site_name": row["meta_site_name"],
+            "transcript": row["ma_transcript"],
+            "ocr_text": row["va_ocr_text"],
+            "ocr_urls": ocr_urls,
+            "web_title": row["we_title"],
+            "web_excerpt": row["we_excerpt"],
+            "web_clean_text": row["we_clean_text"],
+            "web_headings": _extract_heading_texts(row["we_structure_json"]),
+            "web_links": _extract_link_urls(row["we_links_json"]),
+            "rd_kind": row["rd_kind"],
+            "rd_title": row["rd_title"],
+            "rd_description": row["rd_description"],
+            "rd_clean_text": row["rd_clean_text"],
+            "rd_language": row["rd_language"],
+            "rd_topics": rd_topics,
+            "rd_languages": rd_languages,
+            "rd_manifests": rd_manifests,
+            "rd_dependencies": rd_deps,
+            "rd_headings": _extract_heading_texts(row["rd_structure_json"]),
+            "rd_links": _extract_link_urls(row["rd_links_json"]),
+            "ig_author": row["ig_author"],
+            "ig_caption": row["ig_caption"],
+            "ig_transcript": row["ig_transcript"],
+            "ig_ocr_text": row["ig_ocr_text"],
+        },
+        "previous": prev,
+    }
+
+
+_PIPELINE_DDL = """
+CREATE TABLE IF NOT EXISTS pipeline_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    capture_id INTEGER NOT NULL,
+    source_id INTEGER,
+    idempotency_key TEXT UNIQUE,
+    trigger TEXT NOT NULL DEFAULT 'manual',
+    mode TEXT NOT NULL DEFAULT 'normal',
+    status TEXT NOT NULL DEFAULT 'queued',
+    current_stage TEXT,
+    stages_completed INTEGER NOT NULL DEFAULT 0,
+    stages_skipped INTEGER NOT NULL DEFAULT 0,
+    stages_failed INTEGER NOT NULL DEFAULT 0,
+    stages_total INTEGER NOT NULL DEFAULT 8,
+    attempt_count INTEGER NOT NULL DEFAULT 1,
+    retry_of_run_id INTEGER,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    started_at INTEGER,
+    finished_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    FOREIGN KEY (capture_id) REFERENCES captures(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_pipeline_runs_capture ON pipeline_runs(capture_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_pipeline_runs_status ON pipeline_runs(status, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS pipeline_stage_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL,
+    capture_id INTEGER NOT NULL,
+    source_id INTEGER,
+    stage TEXT NOT NULL,
+    depends_on_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'pending',
+    attempt_count INTEGER NOT NULL DEFAULT 0,
+    max_retries INTEGER NOT NULL DEFAULT 2,
+    is_applicable INTEGER NOT NULL DEFAULT 1,
+    input_hash TEXT,
+    output_summary TEXT,
+    error_message TEXT,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    started_at INTEGER,
+    finished_at INTEGER,
+    updated_at INTEGER NOT NULL,
+    UNIQUE(run_id, stage),
+    FOREIGN KEY (run_id) REFERENCES pipeline_runs(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_pipeline_stage_runs_run ON pipeline_stage_runs(run_id, id ASC);
+
+CREATE TABLE IF NOT EXISTS pipeline_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL,
+    stage TEXT,
+    level TEXT NOT NULL DEFAULT 'info',
+    event_type TEXT NOT NULL,
+    message TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (run_id) REFERENCES pipeline_runs(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_pipeline_events_run ON pipeline_events(run_id, id ASC);
+"""
+
+_VALID_PIPELINE_RUN_STATUSES = {"queued", "running", "completed", "partial", "blocked", "failed", "cancelled"}
+_VALID_PIPELINE_STAGE_STATUSES = {
+    "pending", "running", "completed", "partial", "cached", "skipped", "blocked", "unavailable", "failed", "cancelled",
+}
+_PIPELINE_STAGE_ORDER = ("capture", "classify", "metadata", "media", "visual", "web", "repo_doc", "understanding")
+
+
+def _ensure_pipeline_schema(conn: sqlite3.Connection) -> None:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "pipeline_runs" not in tables or "pipeline_stage_runs" not in tables or "pipeline_events" not in tables:
+        conn.executescript(_PIPELINE_DDL)
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
+_STAGE1_ERROR_DDL = """
+CREATE TABLE IF NOT EXISTS stage1_error_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fingerprint TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    module_name TEXT NOT NULL,
+    source_id INTEGER,
+    capture_id INTEGER,
+    run_id INTEGER,
+    operation TEXT NOT NULL,
+    outcome_kind TEXT NOT NULL DEFAULT 'failure',
+    error_code TEXT NOT NULL,
+    category TEXT NOT NULL,
+    root_cause TEXT NOT NULL,
+    severity TEXT NOT NULL DEFAULT 'medium',
+    retryable INTEGER NOT NULL DEFAULT 0,
+    affected_output TEXT,
+    original_message TEXT NOT NULL,
+    stack_trace TEXT,
+    actionable_hint TEXT NOT NULL,
+    fallback_used TEXT,
+    diagnostic_context_json TEXT NOT NULL DEFAULT '{}',
+    attempt_number INTEGER NOT NULL DEFAULT 1,
+    resolution_status TEXT NOT NULL DEFAULT 'open',
+    is_synthetic INTEGER NOT NULL DEFAULT 0,
+    occurred_at INTEGER NOT NULL,
+    resolved_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_s1err_stage ON stage1_error_events(stage, occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_s1err_fp ON stage1_error_events(fingerprint, resolution_status);
+CREATE INDEX IF NOT EXISTS idx_s1err_res ON stage1_error_events(resolution_status, severity, occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_s1err_cap ON stage1_error_events(capture_id, source_id);
+CREATE INDEX IF NOT EXISTS idx_s1err_synth ON stage1_error_events(is_synthetic, occurred_at DESC);
+
+CREATE TABLE IF NOT EXISTS stage1_recovery_actions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    error_event_id INTEGER NOT NULL,
+    action_type TEXT NOT NULL,
+    status TEXT NOT NULL,
+    attempt_number INTEGER NOT NULL DEFAULT 1,
+    backoff_ms INTEGER,
+    detail TEXT,
+    previous_resolution TEXT,
+    new_resolution TEXT,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (error_event_id) REFERENCES stage1_error_events(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_s1rec_event ON stage1_recovery_actions(error_event_id, id DESC);
+"""
+
+_S1_SECRET_RE_LIST = [
+    (re.compile(r"(?i)(authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token)\s*[:=]\s*[^\s,;\"'}\]]+"), r"\1=[REDACTED]"),
+    (re.compile(r"(?i)(bearer|basic)\s+[a-z0-9._\-+/=]{8,}"), r"\1 [REDACTED]"),
+    (re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{16,}\b"), "[REDACTED_GITHUB_TOKEN]"),
+    (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"), "[REDACTED_GITHUB_TOKEN]"),
+    (re.compile(r"\bAIza[0-9A-Za-z\-_]{20,}\b"), "[REDACTED_API_KEY]"),
+    (re.compile(r"\bsk-[A-Za-z0-9\-_]{16,}\b"), "[REDACTED_API_KEY]"),
+    (re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\b"), "[REDACTED_JWT]"),
+    (re.compile(r"(https?://)([^/\s:@]+):([^/\s@]+)@"), r"\1[REDACTED]:[REDACTED]@"),
+    (re.compile(r"(?i)([?&](?:api_key|apikey|token|access_token|secret|client_secret|password|sig|signature)=)[^&\s]+"), r"\1[REDACTED]"),
+]
+
+_S1_SENSITIVE_KEYS = {
+    "authorization", "proxy-authorization", "cookie", "set-cookie",
+    "x-api-key", "x-auth-token", "api_key", "apikey", "token",
+    "access_token", "refresh_token", "client_secret", "secret",
+    "password", "passwd", "credential", "credentials", "private_key",
+}
+
+
+def _s1_redact_text(val: Any, max_len: int = 4000) -> str:
+    txt = str(val or "")
+    for pat, repl in _S1_SECRET_RE_LIST:
+        txt = pat.sub(repl, txt)
+    if len(txt) > max_len:
+        txt = txt[:max_len] + "…[truncated]"
+    return txt
+
+
+def _s1_redact_obj(obj: Any, depth: int = 0) -> Any:
+    if depth > 5:
+        return "[max_depth]"
+    if obj is None or isinstance(obj, (bool, int, float)):
+        return obj
+    if isinstance(obj, str):
+        return _s1_redact_text(obj, 1200)
+    if isinstance(obj, list):
+        return [_s1_redact_obj(x, depth + 1) for x in obj[:60]]
+    if isinstance(obj, dict):
+        out: dict[str, Any] = {}
+        for k, v in list(obj.items())[:80]:
+            ks = str(k)
+            if ks.lower() in _S1_SENSITIVE_KEYS:
+                out[ks] = "[REDACTED]"
+            else:
+                out[ks] = _s1_redact_obj(v, depth + 1)
+        return out
+    return _s1_redact_text(obj, 400)
+
+
+def _s1_err_row_to_dict(row: sqlite3.Row | None, recovery_actions: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    d = {
+        "id": int(row["id"]),
+        "fingerprint": row["fingerprint"],
+        "stage": row["stage"],
+        "module_name": row["module_name"],
+        "source_id": int(row["source_id"]) if row["source_id"] is not None else None,
+        "capture_id": int(row["capture_id"]) if row["capture_id"] is not None else None,
+        "run_id": int(row["run_id"]) if row["run_id"] is not None else None,
+        "operation": row["operation"],
+        "outcome_kind": row["outcome_kind"],
+        "error_code": row["error_code"],
+        "category": row["category"],
+        "root_cause": row["root_cause"],
+        "severity": row["severity"],
+        "retryable": bool(row["retryable"]),
+        "affected_output": row["affected_output"],
+        "original_message": row["original_message"],
+        "stack_trace": row["stack_trace"],
+        "actionable_hint": row["actionable_hint"],
+        "fallback_used": row["fallback_used"],
+        "diagnostic_context": _safe_json_loads(row["diagnostic_context_json"], {}),
+        "attempt_number": int(row["attempt_number"]),
+        "resolution_status": row["resolution_status"],
+        "is_synthetic": bool(row["is_synthetic"]),
+        "occurred_at": int(row["occurred_at"]),
+        "resolved_at": int(row["resolved_at"]) if row["resolved_at"] is not None else None,
+    }
+    if recovery_actions is not None:
+        d["recovery_actions"] = recovery_actions
+    return d
+
+
+def _s1_rec_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": int(row["id"]),
+        "error_event_id": int(row["error_event_id"]),
+        "action_type": row["action_type"],
+        "status": row["status"],
+        "attempt_number": int(row["attempt_number"]),
+        "backoff_ms": int(row["backoff_ms"]) if row["backoff_ms"] is not None else None,
+        "detail": row["detail"],
+        "previous_resolution": row["previous_resolution"],
+        "new_resolution": row["new_resolution"],
+        "created_at": int(row["created_at"]),
+    }
+
+
+def _ensure_stage1_error_schema(conn: sqlite3.Connection) -> None:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "stage1_error_events" not in tables or "stage1_recovery_actions" not in tables:
+        conn.executescript(_STAGE1_ERROR_DDL)
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
+_EXPLICIT_DISCOVERY_DDL = """
+CREATE TABLE IF NOT EXISTS explicit_discovery_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id INTEGER NOT NULL UNIQUE,
+    capture_id INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'completed',
+    input_hash TEXT,
+    ner_used INTEGER NOT NULL DEFAULT 0,
+    ner_model TEXT,
+    resource_count INTEGER NOT NULL DEFAULT 0,
+    occurrence_count INTEGER NOT NULL DEFAULT 0,
+    tracking_stripped_count INTEGER NOT NULL DEFAULT 0,
+    signal_counts_json TEXT NOT NULL DEFAULT '{}',
+    type_counts_json TEXT NOT NULL DEFAULT '{}',
+    warnings_json TEXT NOT NULL DEFAULT '[]',
+    processing_ms INTEGER NOT NULL DEFAULT 0,
+    discovered_at INTEGER,
+    last_checked_at INTEGER NOT NULL,
+    last_error TEXT,
+    preserved_previous INTEGER NOT NULL DEFAULT 0,
+    attempt_count INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (source_id) REFERENCES sources(id) ON DELETE CASCADE,
+    FOREIGN KEY (capture_id) REFERENCES captures(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_edr_status ON explicit_discovery_runs(status);
+
+CREATE TABLE IF NOT EXISTS explicit_resources (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id INTEGER NOT NULL,
+    capture_id INTEGER NOT NULL,
+    canonical_key TEXT NOT NULL,
+    resource_type TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    canonical_url TEXT,
+    domain TEXT,
+    identifier TEXT,
+    extraction_method TEXT NOT NULL,
+    confidence REAL NOT NULL DEFAULT 0.9,
+    primary_signal TEXT NOT NULL,
+    signals_json TEXT NOT NULL DEFAULT '[]',
+    occurrence_count INTEGER NOT NULL DEFAULT 1,
+    tracking_params_removed INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'discovered',
+    occurrences_json TEXT NOT NULL DEFAULT '[]',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE (source_id, canonical_key),
+    FOREIGN KEY (source_id) REFERENCES sources(id) ON DELETE CASCADE,
+    FOREIGN KEY (capture_id) REFERENCES captures(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_er_canonical ON explicit_resources(canonical_key);
+CREATE INDEX IF NOT EXISTS idx_er_type ON explicit_resources(resource_type);
+CREATE INDEX IF NOT EXISTS idx_er_source ON explicit_resources(source_id);
+"""
+
+_VALID_EXPLICIT_STATUSES = {"completed", "partial", "no_resources", "failed"}
+
+
+def _ensure_explicit_discovery_schema(conn: sqlite3.Connection) -> None:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "explicit_discovery_runs" not in tables or "explicit_resources" not in tables:
+        conn.executescript(_EXPLICIT_DISCOVERY_DDL)
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
+_safe_json_loads = _parse_json_obj
+
+
+_ENTITY_LAB_DDL = """
+CREATE TABLE IF NOT EXISTS entity_recognition_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id INTEGER NOT NULL UNIQUE,
+    capture_id INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'completed',
+    input_hash TEXT,
+    ner_used INTEGER NOT NULL DEFAULT 0,
+    ner_model TEXT,
+    entity_count INTEGER NOT NULL DEFAULT 0,
+    raw_mentions_count INTEGER NOT NULL DEFAULT 0,
+    dedup_collapsed_count INTEGER NOT NULL DEFAULT 0,
+    category_counts_json TEXT NOT NULL DEFAULT '{}',
+    signal_counts_json TEXT NOT NULL DEFAULT '{}',
+    warnings_json TEXT NOT NULL DEFAULT '[]',
+    processing_ms INTEGER NOT NULL DEFAULT 0,
+    recognized_at INTEGER,
+    last_checked_at INTEGER NOT NULL,
+    last_error TEXT,
+    preserved_previous INTEGER NOT NULL DEFAULT 0,
+    attempt_count INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (source_id) REFERENCES sources(id) ON DELETE CASCADE,
+    FOREIGN KEY (capture_id) REFERENCES captures(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_err_status ON entity_recognition_runs(status);
+
+CREATE TABLE IF NOT EXISTS canonical_entities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    canonical_key TEXT NOT NULL UNIQUE,
+    canonical_name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    subcategory TEXT,
+    normalized_form TEXT NOT NULL,
+    aliases_json TEXT NOT NULL DEFAULT '[]',
+    signals_json TEXT NOT NULL DEFAULT '[]',
+    methods_json TEXT NOT NULL DEFAULT '[]',
+    source_count INTEGER NOT NULL DEFAULT 0,
+    total_mentions INTEGER NOT NULL DEFAULT 0,
+    confidence REAL NOT NULL DEFAULT 0.85,
+    canonical_url TEXT,
+    domain TEXT,
+    verification_status TEXT NOT NULL DEFAULT 'auto_verified',
+    merged_into_id INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    FOREIGN KEY (merged_into_id) REFERENCES canonical_entities(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ce_category ON canonical_entities(category);
+CREATE INDEX IF NOT EXISTS idx_ce_merged ON canonical_entities(merged_into_id);
+
+CREATE TABLE IF NOT EXISTS recognized_entities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id INTEGER NOT NULL,
+    capture_id INTEGER NOT NULL,
+    canonical_entity_id INTEGER,
+    canonical_key TEXT NOT NULL,
+    canonical_name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    subcategory TEXT,
+    normalized_form TEXT NOT NULL,
+    surface_forms_json TEXT NOT NULL DEFAULT '[]',
+    signals_json TEXT NOT NULL DEFAULT '[]',
+    methods_json TEXT NOT NULL DEFAULT '[]',
+    primary_method TEXT NOT NULL,
+    confidence REAL NOT NULL DEFAULT 0.85,
+    mention_count INTEGER NOT NULL DEFAULT 1,
+    canonical_url TEXT,
+    domain TEXT,
+    verification_status TEXT NOT NULL DEFAULT 'auto_verified',
+    evidence_json TEXT NOT NULL DEFAULT '[]',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE (source_id, canonical_key),
+    FOREIGN KEY (source_id) REFERENCES sources(id) ON DELETE CASCADE,
+    FOREIGN KEY (capture_id) REFERENCES captures(id) ON DELETE CASCADE,
+    FOREIGN KEY (canonical_entity_id) REFERENCES canonical_entities(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_re_source ON recognized_entities(source_id);
+CREATE INDEX IF NOT EXISTS idx_re_canonical_id ON recognized_entities(canonical_entity_id);
+CREATE INDEX IF NOT EXISTS idx_re_category ON recognized_entities(category);
+
+CREATE TABLE IF NOT EXISTS entity_dedup_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id INTEGER,
+    canonical_entity_id INTEGER,
+    canonical_key TEXT NOT NULL,
+    canonical_name TEXT NOT NULL,
+    merged_surface_form TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    signal TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (source_id) REFERENCES sources(id) ON DELETE CASCADE,
+    FOREIGN KEY (canonical_entity_id) REFERENCES canonical_entities(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_edl_source ON entity_dedup_logs(source_id);
+CREATE INDEX IF NOT EXISTS idx_edl_canonical ON entity_dedup_logs(canonical_entity_id);
+"""
+
+_VALID_ENTITY_CATEGORIES = {"person", "organization", "technology", "product", "location", "other"}
+_VALID_ENTITY_RUN_STATUSES = {"completed", "partial", "no_entities", "failed"}
+_VALID_ENTITY_VERIF_STATUSES = {"auto_verified", "verified", "needs_review", "rejected"}
+
+
+def _ensure_entity_lab_schema(conn: sqlite3.Connection) -> None:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    needed = {"entity_recognition_runs", "canonical_entities", "recognized_entities", "entity_dedup_logs"}
+    if not needed.issubset(tables):
+        conn.executescript(_ENTITY_LAB_DDL)
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
+def _entity_run_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    keys = row.keys()
+    return {
+        "id": int(row["id"]),
+        "source_id": int(row["source_id"]),
+        "capture_id": int(row["capture_id"]),
+        "status": row["status"],
+        "input_hash": row["input_hash"],
+        "ner_used": bool(row["ner_used"]),
+        "ner_model": row["ner_model"],
+        "entity_count": int(row["entity_count"] or 0),
+        "raw_mentions_count": int(row["raw_mentions_count"] or 0),
+        "dedup_collapsed_count": int(row["dedup_collapsed_count"] or 0),
+        "category_counts": _safe_json_loads(row["category_counts_json"], {}),
+        "signal_counts": _safe_json_loads(row["signal_counts_json"], {}),
+        "warnings": _safe_json_loads(row["warnings_json"], []),
+        "processing_ms": int(row["processing_ms"] or 0),
+        "recognized_at": int(row["recognized_at"]) if row["recognized_at"] is not None else None,
+        "last_checked_at": int(row["last_checked_at"]),
+        "last_error": row["last_error"],
+        "preserved_previous": bool(row["preserved_previous"]),
+        "attempt_count": int(row["attempt_count"] or 1),
+        "platform": row["platform"] if "platform" in keys else None,
+        "source_type": row["source_type"] if "source_type" in keys else None,
+        "original_input": row["original_input"] if "original_input" in keys else None,
+        "normalized_url": row["normalized_url"] if "normalized_url" in keys else None,
+        "linked_shortcode": row["linked_shortcode"] if "linked_shortcode" in keys else None,
+        "capture_title": row["capture_title"] if "capture_title" in keys else None,
+        "capture_original_filename": row["capture_original_filename"] if "capture_original_filename" in keys else None,
+    }
+
+
+def _recognized_entity_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    keys = row.keys()
+    return {
+        "id": int(row["id"]),
+        "source_id": int(row["source_id"]),
+        "capture_id": int(row["capture_id"]),
+        "canonical_entity_id": int(row["canonical_entity_id"]) if row["canonical_entity_id"] is not None else None,
+        "canonical_key": row["canonical_key"],
+        "canonical_name": row["canonical_name"],
+        "category": row["category"],
+        "subcategory": row["subcategory"],
+        "normalized_form": row["normalized_form"],
+        "surface_forms": _safe_json_loads(row["surface_forms_json"], []),
+        "signals": _safe_json_loads(row["signals_json"], []),
+        "methods": _safe_json_loads(row["methods_json"], []),
+        "primary_method": row["primary_method"],
+        "confidence": float(row["confidence"] or 0),
+        "mention_count": int(row["mention_count"] or 1),
+        "canonical_url": row["canonical_url"],
+        "domain": row["domain"],
+        "verification_status": row["verification_status"],
+        "evidence": _safe_json_loads(row["evidence_json"], []),
+        "created_at": int(row["created_at"]),
+        "updated_at": int(row["updated_at"]),
+        "platform": row["platform"] if "platform" in keys else None,
+        "source_type": row["source_type"] if "source_type" in keys else None,
+        "capture_title": row["capture_title"] if "capture_title" in keys else None,
+        "linked_shortcode": row["linked_shortcode"] if "linked_shortcode" in keys else None,
+    }
+
+
+def _canonical_entity_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": int(row["id"]),
+        "canonical_key": row["canonical_key"],
+        "canonical_name": row["canonical_name"],
+        "category": row["category"],
+        "subcategory": row["subcategory"],
+        "normalized_form": row["normalized_form"],
+        "aliases": _safe_json_loads(row["aliases_json"], []),
+        "signals": _safe_json_loads(row["signals_json"], []),
+        "methods": _safe_json_loads(row["methods_json"], []),
+        "source_count": int(row["source_count"] or 0),
+        "total_mentions": int(row["total_mentions"] or 0),
+        "confidence": float(row["confidence"] or 0),
+        "canonical_url": row["canonical_url"],
+        "domain": row["domain"],
+        "verification_status": row["verification_status"],
+        "merged_into_id": int(row["merged_into_id"]) if row["merged_into_id"] is not None else None,
+        "created_at": int(row["created_at"]),
+        "updated_at": int(row["updated_at"]),
+    }
+
+
+def _dedup_log_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    keys = row.keys()
+    return {
+        "id": int(row["id"]),
+        "source_id": int(row["source_id"]) if row["source_id"] is not None else None,
+        "canonical_entity_id": int(row["canonical_entity_id"]) if row["canonical_entity_id"] is not None else None,
+        "canonical_key": row["canonical_key"],
+        "canonical_name": row["canonical_name"],
+        "merged_surface_form": row["merged_surface_form"],
+        "reason": row["reason"],
+        "signal": row["signal"],
+        "created_at": int(row["created_at"]),
+        "capture_title": row["capture_title"] if "capture_title" in keys else None,
+        "platform": row["platform"] if "platform" in keys else None,
+    }
+
+
+def _entity_signal_bundle_dict(row: sqlite3.Row, er_by_source: dict[int, list[dict[str, Any]]]) -> dict[str, Any]:
+    web_social_meta = _safe_json_loads(row["web_social_meta_json"], None)
+    rd_repo_meta = _safe_json_loads(row["rd_repo_meta_json"], None) or {}
+    va_frames = _safe_json_loads(row["va_frames_json"], [])
+    ma_segments = _safe_json_loads(row["ma_segments_json"], [])
+    ig_segments = _safe_json_loads(row["ig_segments_json"], [])
+    ig_obs = _parse_observations(row["ig_ocr_observations"])
+    cu_entities = _safe_json_loads(row["cu_entities_json"], {}) or {}
+
+    visual_frames = [
+        {
+            "index": int(f.get("index") or 0),
+            "frame_filename": str(f.get("frame_filename") or ""),
+            "at_ms": int(f.get("at_ms") or 0),
+            "ocr_text": str(f.get("ocr_text") or ""),
+        }
+        for f in (va_frames if isinstance(va_frames, list) else [])
+        if isinstance(f, dict)
+    ]
+
+    sid = int(row["source_id"])
+    bundle = {
+        "source_id": sid,
+        "capture_id": int(row["capture_id"]),
+        "platform": row["platform"],
+        "source_type": row["source_type"],
+        "original_input": row["original_input"],
+        "normalized_url": row["normalized_url"],
+        "linked_shortcode": row["linked_shortcode"],
+        "capture_title": row["capture_title"],
+        "capture_notes": row["capture_notes"],
+        "capture_original_filename": row["capture_original_filename"],
+        "meta_title": row["meta_title"],
+        "meta_description": row["meta_description"],
+        "meta_author": row["meta_author"],
+        "meta_author_url": row["meta_author_url"],
+        "meta_site_name": row["meta_site_name"],
+        "transcript": row["ma_transcript"],
+        "media_segments": ma_segments if isinstance(ma_segments, list) else [],
+        "ocr_text": row["va_ocr_text"],
+        "visual_frames": visual_frames,
+        "web_title": row["web_title"],
+        "web_author": row["web_author"],
+        "web_clean_text": row["web_clean_text"],
+        "web_social_meta": web_social_meta if isinstance(web_social_meta, dict) else None,
+        "rd_kind": row["rd_kind"],
+        "rd_title": row["rd_title"],
+        "rd_description": row["rd_description"],
+        "rd_owner_or_author": row["rd_owner_or_author"],
+        "rd_clean_text": row["rd_clean_text"],
+        "rd_license": row["rd_license"],
+        "rd_language": row["rd_language"],
+        "rd_topics": rd_repo_meta.get("topics", []) if isinstance(rd_repo_meta.get("topics"), list) else [],
+        "rd_languages": list(rd_repo_meta.get("languages", {}).keys()) if isinstance(rd_repo_meta.get("languages"), dict) else [],
+        "rd_dependencies": rd_repo_meta.get("dependencies", []) if isinstance(rd_repo_meta.get("dependencies"), list) else [],
+        "rd_repo_full_name": rd_repo_meta.get("full_name") if isinstance(rd_repo_meta, dict) else None,
+        "ig_author": row["ig_author"],
+        "ig_author_name": row["ig_author_name"],
+        "ig_caption": row["ig_caption"],
+        "ig_transcript": row["ig_transcript"],
+        "ig_ocr_text": row["ig_ocr_text"],
+        "ig_segments": ig_segments if isinstance(ig_segments, list) else [],
+        "ig_ocr_observations": ig_obs,
+        "cu_entities": cu_entities if isinstance(cu_entities, dict) else {},
+        "explicit_resources": er_by_source.get(sid, []),
+    }
+    previous = None
+    if row["err_id"] is not None:
+        previous = {
+            "status": row["err_status"],
+            "input_hash": row["err_input_hash"],
+            "entity_count": int(row["err_entity_count"] or 0),
+            "recognized_at": int(row["err_recognized_at"]) if row["err_recognized_at"] is not None else None,
+        }
+    return {"bundle": bundle, "previous": previous}
+
+
+def _resolve_active_canonical_id(conn: sqlite3.Connection, ce_id: int) -> int:
+    cur = ce_id
+    for _ in range(6):
+        row = conn.execute("SELECT merged_into_id FROM canonical_entities WHERE id = ?", (cur,)).fetchone()
+        if not row or row["merged_into_id"] is None:
+            return cur
+        nxt = int(row["merged_into_id"])
+        if nxt == cur:
+            return cur
+        cur = nxt
+    return cur
+
+
+def _recompute_canonical_entity(conn: sqlite3.Connection, ce_id: int) -> None:
+    now_s = int(time.time())
+    ce_row = conn.execute("SELECT * FROM canonical_entities WHERE id = ?", (ce_id,)).fetchone()
+    if not ce_row:
+        return
+    rows = conn.execute(
+        "SELECT * FROM recognized_entities WHERE canonical_entity_id = ?",
+        (ce_id,),
+    ).fetchall()
+    if not rows:
+        # Leave canonical row with 0 counts unless user-merged; clean up zero-mention unmerged synthetic orphans
+        if ce_row["merged_into_id"] is None and ce_row["verification_status"] != "verified":
+            conn.execute("DELETE FROM canonical_entities WHERE id = ?", (ce_id,))
+        else:
+            conn.execute(
+                "UPDATE canonical_entities SET source_count = 0, total_mentions = 0, updated_at = ? WHERE id = ?",
+                (now_s, ce_id),
+            )
+        return
+
+    alias_seen: dict[str, str] = {}
+    for a in _safe_json_loads(ce_row["aliases_json"], []):
+        s = str(a).strip()
+        if s and s.lower() not in alias_seen:
+            alias_seen[s.lower()] = s
+
+    sig_set: list[str] = []
+    method_set: list[str] = []
+    source_ids: set[int] = set()
+    total_mentions = 0
+    max_conf = 0.0
+    best_url = ce_row["canonical_url"]
+    best_domain = ce_row["domain"]
+    subcat = ce_row["subcategory"]
+    any_auto = False
+
+    for rr in rows:
+        source_ids.add(int(rr["source_id"]))
+        total_mentions += int(rr["mention_count"] or 1)
+        max_conf = max(max_conf, float(rr["confidence"] or 0))
+        if not best_url and rr["canonical_url"]:
+            best_url = rr["canonical_url"]
+        if not best_domain and rr["domain"]:
+            best_domain = rr["domain"]
+        if not subcat and rr["subcategory"]:
+            subcat = rr["subcategory"]
+        if rr["verification_status"] == "auto_verified":
+            any_auto = True
+        for sf in _safe_json_loads(rr["surface_forms_json"], []):
+            s = str(sf).strip()
+            if s and s.lower() not in alias_seen:
+                alias_seen[s.lower()] = s
+        if rr["canonical_name"] and str(rr["canonical_name"]).strip().lower() not in alias_seen:
+            s = str(rr["canonical_name"]).strip()
+            alias_seen[s.lower()] = s
+        for sg in _safe_json_loads(rr["signals_json"], []):
+            s = str(sg).strip()
+            if s and s not in sig_set:
+                sig_set.append(s)
+        for mt in _safe_json_loads(rr["methods_json"], []):
+            s = str(mt).strip()
+            if s and s not in method_set:
+                method_set.append(s)
+
+    verif = ce_row["verification_status"]
+    if verif not in ("verified", "rejected"):
+        verif = "auto_verified" if any_auto else "needs_review"
+
+    conn.execute(
+        """UPDATE canonical_entities
+           SET subcategory = ?, aliases_json = ?, signals_json = ?, methods_json = ?,
+               source_count = ?, total_mentions = ?, confidence = ?,
+               canonical_url = ?, domain = ?, verification_status = ?, updated_at = ?
+           WHERE id = ?""",
+        (
+            subcat,
+            json.dumps(list(alias_seen.values())[:40]),
+            json.dumps(sig_set),
+            json.dumps(method_set),
+            len(source_ids),
+            total_mentions,
+            round(max_conf, 3),
+            best_url,
+            best_domain,
+            verif,
+            now_s,
+            ce_id,
+        ),
+    )
+
+
+_IMPLICIT_LAB_DDL = """
+CREATE TABLE IF NOT EXISTS implicit_discovery_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id INTEGER NOT NULL UNIQUE,
+    capture_id INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'no_implicit',
+    input_hash TEXT,
+    resource_count INTEGER NOT NULL DEFAULT 0,
+    inference_type_counts_json TEXT NOT NULL DEFAULT '{}',
+    resource_type_counts_json TEXT NOT NULL DEFAULT '{}',
+    signal_counts_json TEXT NOT NULL DEFAULT '{}',
+    warnings_json TEXT NOT NULL DEFAULT '[]',
+    processing_ms INTEGER NOT NULL DEFAULT 0,
+    discovered_at INTEGER,
+    last_checked_at INTEGER NOT NULL,
+    last_error TEXT,
+    preserved_previous INTEGER NOT NULL DEFAULT 0,
+    attempt_count INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (source_id) REFERENCES sources(id) ON DELETE CASCADE,
+    FOREIGN KEY (capture_id) REFERENCES captures(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_idr_status ON implicit_discovery_runs(status);
+
+CREATE TABLE IF NOT EXISTS implicit_canonical_resources (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    canonical_key TEXT NOT NULL UNIQUE,
+    display_name TEXT NOT NULL,
+    resource_type TEXT NOT NULL,
+    inference_type TEXT NOT NULL,
+    canonical_url TEXT,
+    domain TEXT,
+    source_count INTEGER NOT NULL DEFAULT 0,
+    confidence REAL NOT NULL DEFAULT 0.8,
+    rationale TEXT NOT NULL DEFAULT '',
+    triggering_entities_json TEXT NOT NULL DEFAULT '[]',
+    signals_json TEXT NOT NULL DEFAULT '[]',
+    curation_status TEXT NOT NULL DEFAULT 'suggested',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_icr_inference_type ON implicit_canonical_resources(inference_type);
+CREATE INDEX IF NOT EXISTS idx_icr_resource_type ON implicit_canonical_resources(resource_type);
+CREATE INDEX IF NOT EXISTS idx_icr_curation ON implicit_canonical_resources(curation_status);
+
+CREATE TABLE IF NOT EXISTS implicit_resources (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id INTEGER NOT NULL,
+    capture_id INTEGER NOT NULL,
+    canonical_implicit_id INTEGER,
+    canonical_key TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    resource_type TEXT NOT NULL,
+    inference_type TEXT NOT NULL,
+    canonical_url TEXT,
+    domain TEXT,
+    confidence REAL NOT NULL DEFAULT 0.8,
+    rationale TEXT NOT NULL DEFAULT '',
+    triggering_entities_json TEXT NOT NULL DEFAULT '[]',
+    signals_json TEXT NOT NULL DEFAULT '[]',
+    curation_status TEXT NOT NULL DEFAULT 'suggested',
+    evidence_json TEXT NOT NULL DEFAULT '[]',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE (source_id, canonical_key),
+    FOREIGN KEY (source_id) REFERENCES sources(id) ON DELETE CASCADE,
+    FOREIGN KEY (capture_id) REFERENCES captures(id) ON DELETE CASCADE,
+    FOREIGN KEY (canonical_implicit_id) REFERENCES implicit_canonical_resources(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ir_source ON implicit_resources(source_id);
+CREATE INDEX IF NOT EXISTS idx_ir_canonical_id ON implicit_resources(canonical_implicit_id);
+CREATE INDEX IF NOT EXISTS idx_ir_canonical_key ON implicit_resources(canonical_key);
+"""
+
+_VALID_IMPLICIT_RUN_STATUSES = {"completed", "partial", "no_implicit", "failed"}
+_VALID_IMPLICIT_CURATION = {"suggested", "accepted", "dismissed"}
+
+
+def _ensure_implicit_lab_schema(conn: sqlite3.Connection) -> None:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    needed = {"implicit_discovery_runs", "implicit_canonical_resources", "implicit_resources"}
+    if not needed.issubset(tables):
+        conn.executescript(_IMPLICIT_LAB_DDL)
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
+def _implicit_run_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    keys = row.keys()
+    return {
+        "id": int(row["id"]),
+        "source_id": int(row["source_id"]),
+        "capture_id": int(row["capture_id"]),
+        "status": row["status"],
+        "input_hash": row["input_hash"],
+        "resource_count": int(row["resource_count"] or 0),
+        "inference_type_counts": _safe_json_loads(row["inference_type_counts_json"], {}),
+        "resource_type_counts": _safe_json_loads(row["resource_type_counts_json"], {}),
+        "signal_counts": _safe_json_loads(row["signal_counts_json"], {}),
+        "warnings": _safe_json_loads(row["warnings_json"], []),
+        "processing_ms": int(row["processing_ms"] or 0),
+        "discovered_at": int(row["discovered_at"]) if row["discovered_at"] is not None else None,
+        "last_checked_at": int(row["last_checked_at"]),
+        "last_error": row["last_error"],
+        "preserved_previous": bool(row["preserved_previous"]),
+        "attempt_count": int(row["attempt_count"] or 1),
+        "platform": row["platform"] if "platform" in keys else None,
+        "source_type": row["source_type"] if "source_type" in keys else None,
+        "original_input": row["original_input"] if "original_input" in keys else None,
+        "normalized_url": row["normalized_url"] if "normalized_url" in keys else None,
+        "linked_shortcode": row["linked_shortcode"] if "linked_shortcode" in keys else None,
+        "capture_title": row["capture_title"] if "capture_title" in keys else None,
+        "capture_original_filename": row["capture_original_filename"] if "capture_original_filename" in keys else None,
+    }
+
+
+def _implicit_resource_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    keys = row.keys()
+    return {
+        "id": int(row["id"]),
+        "source_id": int(row["source_id"]),
+        "capture_id": int(row["capture_id"]),
+        "canonical_implicit_id": int(row["canonical_implicit_id"]) if row["canonical_implicit_id"] is not None else None,
+        "canonical_key": row["canonical_key"],
+        "display_name": row["display_name"],
+        "resource_type": row["resource_type"],
+        "inference_type": row["inference_type"],
+        "canonical_url": row["canonical_url"],
+        "domain": row["domain"],
+        "confidence": float(row["confidence"] or 0),
+        "rationale": row["rationale"] or "",
+        "triggering_entities": _safe_json_loads(row["triggering_entities_json"], []),
+        "signals": _safe_json_loads(row["signals_json"], []),
+        "curation_status": row["curation_status"] or "suggested",
+        "evidence": _safe_json_loads(row["evidence_json"], []),
+        "created_at": int(row["created_at"]),
+        "updated_at": int(row["updated_at"]),
+        "platform": row["platform"] if "platform" in keys else None,
+        "source_type": row["source_type"] if "source_type" in keys else None,
+        "capture_title": row["capture_title"] if "capture_title" in keys else None,
+        "linked_shortcode": row["linked_shortcode"] if "linked_shortcode" in keys else None,
+    }
+
+
+def _implicit_canonical_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": int(row["id"]),
+        "canonical_key": row["canonical_key"],
+        "display_name": row["display_name"],
+        "resource_type": row["resource_type"],
+        "inference_type": row["inference_type"],
+        "canonical_url": row["canonical_url"],
+        "domain": row["domain"],
+        "source_count": int(row["source_count"] or 0),
+        "confidence": float(row["confidence"] or 0),
+        "rationale": row["rationale"] or "",
+        "triggering_entities": _safe_json_loads(row["triggering_entities_json"], []),
+        "signals": _safe_json_loads(row["signals_json"], []),
+        "curation_status": row["curation_status"] or "suggested",
+        "created_at": int(row["created_at"]),
+        "updated_at": int(row["updated_at"]),
+    }
+
+
+def _recompute_implicit_canonical(conn: sqlite3.Connection, ci_id: int) -> None:
+    now_s = int(time.time())
+    ci_row = conn.execute("SELECT * FROM implicit_canonical_resources WHERE id = ?", (ci_id,)).fetchone()
+    if not ci_row:
+        return
+    rows = conn.execute(
+        "SELECT * FROM implicit_resources WHERE canonical_implicit_id = ?",
+        (ci_id,),
+    ).fetchall()
+    if not rows:
+        if (ci_row["curation_status"] or "suggested") == "suggested":
+            conn.execute("DELETE FROM implicit_canonical_resources WHERE id = ?", (ci_id,))
+        else:
+            conn.execute(
+                "UPDATE implicit_canonical_resources SET source_count = 0, updated_at = ? WHERE id = ?",
+                (now_s, ci_id),
+            )
+        return
+
+    source_ids: set[int] = set()
+    max_conf = 0.0
+    triggers: list[str] = []
+    sigs: list[str] = []
+    best_rationale = ci_row["rationale"] or ""
+    best_url = ci_row["canonical_url"]
+    best_domain = ci_row["domain"]
+    best_disp = ci_row["display_name"]
+    for rr in rows:
+        source_ids.add(int(rr["source_id"]))
+        cval = float(rr["confidence"] or 0)
+        if cval >= max_conf:
+            max_conf = cval
+            if rr["rationale"]:
+                best_rationale = rr["rationale"]
+        if not best_url and rr["canonical_url"]:
+            best_url = rr["canonical_url"]
+        if not best_domain and rr["domain"]:
+            best_domain = rr["domain"]
+        if not best_disp and rr["display_name"]:
+            best_disp = rr["display_name"]
+        for te in _safe_json_loads(rr["triggering_entities_json"], []):
+            s = str(te).strip()
+            if s and s not in triggers:
+                triggers.append(s)
+        for sg in _safe_json_loads(rr["signals_json"], []):
+            s = str(sg).strip()
+            if s and s not in sigs:
+                sigs.append(s)
+
+    conn.execute(
+        """UPDATE implicit_canonical_resources
+           SET display_name = ?, canonical_url = ?, domain = ?, source_count = ?,
+               confidence = ?, rationale = ?, triggering_entities_json = ?,
+               signals_json = ?, updated_at = ?
+           WHERE id = ?""",
+        (
+            best_disp,
+            best_url,
+            best_domain,
+            len(source_ids),
+            round(max_conf, 3),
+            best_rationale,
+            json.dumps(triggers[:25]),
+            json.dumps(sigs[:15]),
+            now_s,
+            ci_id,
+        ),
+    )
+
+
+def _implicit_signal_bundle_dict(
+    row: sqlite3.Row,
+    er_by_source: dict[int, list[dict[str, Any]]],
+    ent_by_source: dict[int, list[dict[str, Any]]],
+) -> dict[str, Any]:
+    web_social_meta = _safe_json_loads(row["web_social_meta_json"], None)
+    rd_repo_meta = _safe_json_loads(row["rd_repo_meta_json"], None) or {}
+    cu_topics_raw = _safe_json_loads(row["cu_topics_json"], [])
+    cu_keywords_raw = _safe_json_loads(row["cu_keywords_json"], [])
+    cu_insights = _safe_json_loads(row["cu_insights_json"], {}) or {}
+
+    cu_topics = [
+        str(t.get("topic") if isinstance(t, dict) else t).strip()
+        for t in (cu_topics_raw if isinstance(cu_topics_raw, list) else [])
+        if (isinstance(t, dict) and t.get("topic")) or (isinstance(t, str) and t.strip())
+    ]
+    cu_keywords = [
+        str(k.get("term") if isinstance(k, dict) else k).strip()
+        for k in (cu_keywords_raw if isinstance(cu_keywords_raw, list) else [])
+        if (isinstance(k, dict) and k.get("term")) or (isinstance(k, str) and k.strip())
+    ]
+    sid = int(row["source_id"])
+    bundle = {
+        "source_id": sid,
+        "capture_id": int(row["capture_id"]),
+        "platform": row["platform"],
+        "source_type": row["source_type"],
+        "original_input": row["original_input"],
+        "normalized_url": row["normalized_url"],
+        "linked_shortcode": row["linked_shortcode"],
+        "capture_title": row["capture_title"],
+        "capture_notes": row["capture_notes"],
+        "capture_original_filename": row["capture_original_filename"],
+        "meta_title": row["meta_title"],
+        "meta_description": row["meta_description"],
+        "meta_author": row["meta_author"],
+        "meta_author_url": row["meta_author_url"],
+        "meta_site_name": row["meta_site_name"],
+        "transcript": row["ma_transcript"],
+        "ocr_text": row["va_ocr_text"],
+        "web_title": row["web_title"],
+        "web_clean_text": row["web_clean_text"],
+        "web_social_meta": web_social_meta if isinstance(web_social_meta, dict) else None,
+        "rd_kind": row["rd_kind"],
+        "rd_title": row["rd_title"],
+        "rd_description": row["rd_description"],
+        "rd_owner_or_author": row["rd_owner_or_author"],
+        "rd_clean_text": row["rd_clean_text"],
+        "rd_topics": rd_repo_meta.get("topics", []) if isinstance(rd_repo_meta.get("topics"), list) else [],
+        "rd_languages": list(rd_repo_meta.get("languages", {}).keys()) if isinstance(rd_repo_meta.get("languages"), dict) else [],
+        "rd_manifests": rd_repo_meta.get("manifests", []) if isinstance(rd_repo_meta.get("manifests"), list) else [],
+        "rd_dependencies": rd_repo_meta.get("dependencies", []) if isinstance(rd_repo_meta.get("dependencies"), list) else [],
+        "ig_author": row["ig_author"],
+        "ig_caption": row["ig_caption"],
+        "ig_transcript": row["ig_transcript"],
+        "cu_category": cu_insights.get("content_category") if isinstance(cu_insights, dict) else None,
+        "cu_brief_summary": row["cu_brief_summary"],
+        "cu_detailed_summary": row["cu_detailed_summary"],
+        "cu_topics": cu_topics,
+        "cu_keywords": cu_keywords,
+        "cu_key_points": cu_insights.get("key_points", []) if isinstance(cu_insights.get("key_points"), list) else [],
+        "cu_code_and_tech": cu_insights.get("code_and_tech", []) if isinstance(cu_insights.get("code_and_tech"), list) else [],
+        "explicit_resources": er_by_source.get(sid, []),
+        "recognized_entities": ent_by_source.get(sid, []),
+    }
+    previous = None
+    if row["idr_id"] is not None:
+        previous = {
+            "status": row["idr_status"],
+            "input_hash": row["idr_input_hash"],
+            "resource_count": int(row["idr_resource_count"] or 0),
+            "discovered_at": int(row["idr_discovered_at"]) if row["idr_discovered_at"] is not None else None,
+        }
+    return {"bundle": bundle, "previous": previous}
+
+
+_CLASSIFICATION_LAB_DDL = """
+CREATE TABLE IF NOT EXISTS resource_classification_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id INTEGER NOT NULL UNIQUE,
+    capture_id INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'no_resources',
+    input_hash TEXT,
+    explicit_count INTEGER NOT NULL DEFAULT 0,
+    implicit_count INTEGER NOT NULL DEFAULT 0,
+    total_classified INTEGER NOT NULL DEFAULT 0,
+    model_used TEXT,
+    type_counts_json TEXT NOT NULL DEFAULT '{}',
+    category_counts_json TEXT NOT NULL DEFAULT '{}',
+    warnings_json TEXT NOT NULL DEFAULT '[]',
+    processing_ms INTEGER NOT NULL DEFAULT 0,
+    classified_at INTEGER,
+    last_checked_at INTEGER NOT NULL,
+    last_error TEXT,
+    preserved_previous INTEGER NOT NULL DEFAULT 0,
+    attempt_count INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (source_id) REFERENCES sources(id) ON DELETE CASCADE,
+    FOREIGN KEY (capture_id) REFERENCES captures(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_rcr_status ON resource_classification_runs(status);
+
+CREATE TABLE IF NOT EXISTS resource_classifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    origin_kind TEXT NOT NULL,
+    canonical_key TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    canonical_url TEXT,
+    domain TEXT,
+    prior_type TEXT NOT NULL,
+    resource_type TEXT NOT NULL,
+    category TEXT NOT NULL,
+    subcategory TEXT NOT NULL,
+    confidence REAL NOT NULL DEFAULT 0.75,
+    classification_method TEXT NOT NULL,
+    deterministic_score REAL NOT NULL DEFAULT 0.0,
+    semantic_score REAL NOT NULL DEFAULT 0.0,
+    semantic_model TEXT,
+    evidence_json TEXT NOT NULL DEFAULT '[]',
+    alternatives_json TEXT NOT NULL DEFAULT '[]',
+    signals_json TEXT NOT NULL DEFAULT '[]',
+    triggering_entities_json TEXT NOT NULL DEFAULT '[]',
+    rationale TEXT,
+    review_status TEXT NOT NULL DEFAULT 'auto_classified',
+    override_type TEXT,
+    override_category TEXT,
+    override_subcategory TEXT,
+    override_note TEXT,
+    source_count INTEGER NOT NULL DEFAULT 0,
+    primary_source_id INTEGER,
+    implicit_canonical_id INTEGER,
+    input_hash TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE (origin_kind, canonical_key),
+    FOREIGN KEY (primary_source_id) REFERENCES sources(id) ON DELETE SET NULL,
+    FOREIGN KEY (implicit_canonical_id) REFERENCES implicit_canonical_resources(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rc_origin ON resource_classifications(origin_kind);
+CREATE INDEX IF NOT EXISTS idx_rc_type ON resource_classifications(resource_type);
+CREATE INDEX IF NOT EXISTS idx_rc_cat ON resource_classifications(category);
+CREATE INDEX IF NOT EXISTS idx_rc_subcat ON resource_classifications(subcategory);
+CREATE INDEX IF NOT EXISTS idx_rc_review ON resource_classifications(review_status);
+
+CREATE TABLE IF NOT EXISTS resource_classification_source_links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    classification_id INTEGER NOT NULL,
+    source_id INTEGER NOT NULL,
+    capture_id INTEGER NOT NULL,
+    origin_kind TEXT NOT NULL,
+    origin_record_id INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE (classification_id, source_id, origin_kind),
+    FOREIGN KEY (classification_id) REFERENCES resource_classifications(id) ON DELETE CASCADE,
+    FOREIGN KEY (source_id) REFERENCES sources(id) ON DELETE CASCADE,
+    FOREIGN KEY (capture_id) REFERENCES captures(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_rcsl_source ON resource_classification_source_links(source_id);
+CREATE INDEX IF NOT EXISTS idx_rcsl_cls ON resource_classification_source_links(classification_id);
+"""
+
+_VALID_CLS_RUN_STATUSES = {"completed", "partial", "no_resources", "failed"}
+_VALID_CLS_REVIEW_STATUSES = {"auto_classified", "verified", "overridden"}
+
+
+def _ensure_classification_lab_schema(conn: sqlite3.Connection) -> None:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    needed = {
+        "resource_classification_runs",
+        "resource_classifications",
+        "resource_classification_source_links",
+    }
+    if not needed.issubset(tables):
+        conn.executescript(_CLASSIFICATION_LAB_DDL)
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
+def _classification_run_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    keys = row.keys()
+    return {
+        "id": int(row["id"]),
+        "source_id": int(row["source_id"]),
+        "capture_id": int(row["capture_id"]),
+        "status": row["status"],
+        "input_hash": row["input_hash"],
+        "explicit_count": int(row["explicit_count"] or 0),
+        "implicit_count": int(row["implicit_count"] or 0),
+        "total_classified": int(row["total_classified"] or 0),
+        "model_used": row["model_used"],
+        "type_counts": _safe_json_loads(row["type_counts_json"], {}),
+        "category_counts": _safe_json_loads(row["category_counts_json"], {}),
+        "warnings": _safe_json_loads(row["warnings_json"], []),
+        "processing_ms": int(row["processing_ms"] or 0),
+        "classified_at": int(row["classified_at"]) if row["classified_at"] is not None else None,
+        "last_checked_at": int(row["last_checked_at"]),
+        "last_error": row["last_error"],
+        "preserved_previous": bool(row["preserved_previous"]),
+        "attempt_count": int(row["attempt_count"] or 1),
+        "platform": row["platform"] if "platform" in keys else None,
+        "source_type": row["source_type"] if "source_type" in keys else None,
+        "original_input": row["original_input"] if "original_input" in keys else None,
+        "normalized_url": row["normalized_url"] if "normalized_url" in keys else None,
+        "linked_shortcode": row["linked_shortcode"] if "linked_shortcode" in keys else None,
+        "capture_title": row["capture_title"] if "capture_title" in keys else None,
+        "capture_original_filename": row["capture_original_filename"] if "capture_original_filename" in keys else None,
+    }
+
+
+def _classification_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    effective_type = row["override_type"] or row["resource_type"]
+    effective_cat = row["override_category"] or row["category"]
+    effective_sub = row["override_subcategory"] or row["subcategory"]
+    return {
+        "id": int(row["id"]),
+        "origin_kind": row["origin_kind"],
+        "canonical_key": row["canonical_key"],
+        "display_name": row["display_name"],
+        "canonical_url": row["canonical_url"],
+        "domain": row["domain"],
+        "prior_type": row["prior_type"],
+        "resource_type": effective_type,
+        "category": effective_cat,
+        "subcategory": effective_sub,
+        "auto_resource_type": row["resource_type"],
+        "auto_category": row["category"],
+        "auto_subcategory": row["subcategory"],
+        "confidence": float(row["confidence"] or 0),
+        "classification_method": row["classification_method"],
+        "deterministic_score": float(row["deterministic_score"] or 0),
+        "semantic_score": float(row["semantic_score"] or 0),
+        "semantic_model": row["semantic_model"],
+        "evidence": _safe_json_loads(row["evidence_json"], []),
+        "alternatives": _safe_json_loads(row["alternatives_json"], []),
+        "signals": _safe_json_loads(row["signals_json"], []),
+        "triggering_entities": _safe_json_loads(row["triggering_entities_json"], []),
+        "rationale": row["rationale"],
+        "review_status": row["review_status"] or "auto_classified",
+        "override_type": row["override_type"],
+        "override_category": row["override_category"],
+        "override_subcategory": row["override_subcategory"],
+        "override_note": row["override_note"],
+        "source_count": int(row["source_count"] or 0),
+        "primary_source_id": int(row["primary_source_id"]) if row["primary_source_id"] is not None else None,
+        "implicit_canonical_id": int(row["implicit_canonical_id"]) if row["implicit_canonical_id"] is not None else None,
+        "created_at": int(row["created_at"]),
+        "updated_at": int(row["updated_at"]),
+    }
+
+
+
+
+def _explicit_resource_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    keys = row.keys()
+    return {
+        "id": int(row["id"]),
+        "source_id": int(row["source_id"]),
+        "capture_id": int(row["capture_id"]),
+        "canonical_key": row["canonical_key"],
+        "resource_type": row["resource_type"],
+        "display_name": row["display_name"],
+        "canonical_url": row["canonical_url"],
+        "domain": row["domain"],
+        "identifier": row["identifier"],
+        "extraction_method": row["extraction_method"],
+        "confidence": float(row["confidence"] or 0),
+        "primary_signal": row["primary_signal"],
+        "signals": _safe_json_loads(row["signals_json"], []),
+        "occurrence_count": int(row["occurrence_count"] or 1),
+        "tracking_params_removed": int(row["tracking_params_removed"] or 0),
+        "status": row["status"],
+        "occurrences": _safe_json_loads(row["occurrences_json"], []),
+        "created_at": int(row["created_at"]),
+        "updated_at": int(row["updated_at"]),
+        "platform": row["platform"] if "platform" in keys else None,
+        "source_type": row["source_type"] if "source_type" in keys else None,
+        "capture_title": row["capture_title"] if "capture_title" in keys else None,
+        "linked_shortcode": row["linked_shortcode"] if "linked_shortcode" in keys else None,
+    }
+
+
+def _explicit_run_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    keys = row.keys()
+    return {
+        "id": int(row["id"]),
+        "source_id": int(row["source_id"]),
+        "capture_id": int(row["capture_id"]),
+        "status": row["status"],
+        "input_hash": row["input_hash"],
+        "ner_used": bool(row["ner_used"]),
+        "ner_model": row["ner_model"],
+        "resource_count": int(row["resource_count"] or 0),
+        "occurrence_count": int(row["occurrence_count"] or 0),
+        "tracking_stripped_count": int(row["tracking_stripped_count"] or 0),
+        "signal_counts": _safe_json_loads(row["signal_counts_json"], {}),
+        "type_counts": _safe_json_loads(row["type_counts_json"], {}),
+        "warnings": _safe_json_loads(row["warnings_json"], []),
+        "processing_ms": int(row["processing_ms"] or 0),
+        "discovered_at": int(row["discovered_at"]) if row["discovered_at"] is not None else None,
+        "last_checked_at": int(row["last_checked_at"]),
+        "last_error": row["last_error"],
+        "preserved_previous": bool(row["preserved_previous"]),
+        "attempt_count": int(row["attempt_count"] or 1),
+        "platform": row["platform"] if "platform" in keys else None,
+        "source_type": row["source_type"] if "source_type" in keys else None,
+        "original_input": row["original_input"] if "original_input" in keys else None,
+        "normalized_url": row["normalized_url"] if "normalized_url" in keys else None,
+        "linked_shortcode": row["linked_shortcode"] if "linked_shortcode" in keys else None,
+        "capture_title": row["capture_title"] if "capture_title" in keys else None,
+        "capture_original_filename": row["capture_original_filename"] if "capture_original_filename" in keys else None,
+    }
+
+
+def _explicit_signal_bundle_dict(row: sqlite3.Row) -> dict[str, Any]:
+    web_links = _safe_json_loads(row["web_links_json"], [])
+    web_media_refs = _safe_json_loads(row["web_media_refs_json"], [])
+    web_social_meta = _safe_json_loads(row["web_social_meta_json"], None)
+    rd_repo_meta = _safe_json_loads(row["rd_repo_meta_json"], None) or {}
+    rd_links = _safe_json_loads(row["rd_links_json"], [])
+    va_frames = _safe_json_loads(row["va_frames_json"], [])
+    va_urls = _safe_json_loads(row["va_urls_json"], [])
+    ma_segments = _safe_json_loads(row["ma_segments_json"], [])
+    ig_segments = _safe_json_loads(row["ig_segments_json"], [])
+    ig_obs = _parse_observations(row["ig_ocr_observations"])
+    cu_insights = _safe_json_loads(row["cu_insights_json"], {}) or {}
+
+    visual_frames = [
+        {
+            "index": int(f.get("index") or 0),
+            "frame_filename": str(f.get("frame_filename") or ""),
+            "at_ms": int(f.get("at_ms") or 0),
+            "ocr_text": str(f.get("ocr_text") or ""),
+            "detected_urls": f.get("detected_urls") if isinstance(f.get("detected_urls"), list) else [],
+        }
+        for f in (va_frames if isinstance(va_frames, list) else [])
+        if isinstance(f, dict)
+    ]
+
+    bundle = {
+        "source_id": int(row["source_id"]),
+        "capture_id": int(row["capture_id"]),
+        "platform": row["platform"],
+        "source_type": row["source_type"],
+        "original_input": row["original_input"],
+        "normalized_url": row["normalized_url"],
+        "linked_shortcode": row["linked_shortcode"],
+        "capture_title": row["capture_title"],
+        "capture_notes": row["capture_notes"],
+        "capture_original_filename": row["capture_original_filename"],
+        "meta_title": row["meta_title"],
+        "meta_description": row["meta_description"],
+        "meta_author": row["meta_author"],
+        "meta_author_url": row["meta_author_url"],
+        "meta_site_name": row["meta_site_name"],
+        "meta_canonical_url": row["meta_canonical_url"],
+        "transcript": row["ma_transcript"],
+        "media_segments": ma_segments if isinstance(ma_segments, list) else [],
+        "ocr_text": row["va_ocr_text"],
+        "ocr_urls": va_urls if isinstance(va_urls, list) else [],
+        "visual_frames": visual_frames,
+        "web_title": row["web_title"],
+        "web_author": row["web_author"],
+        "web_excerpt": row["web_excerpt"],
+        "web_clean_text": row["web_clean_text"],
+        "web_links": web_links if isinstance(web_links, list) else [],
+        "web_media_refs": web_media_refs if isinstance(web_media_refs, list) else [],
+        "web_social_meta": web_social_meta if isinstance(web_social_meta, dict) else None,
+        "rd_kind": row["rd_kind"],
+        "rd_title": row["rd_title"],
+        "rd_description": row["rd_description"],
+        "rd_owner_or_author": row["rd_owner_or_author"],
+        "rd_canonical_url": row["rd_canonical_url"],
+        "rd_clean_text": row["rd_clean_text"],
+        "rd_language": row["rd_language"],
+        "rd_homepage": rd_repo_meta.get("homepage") if isinstance(rd_repo_meta, dict) else None,
+        "rd_topics": rd_repo_meta.get("topics", []) if isinstance(rd_repo_meta.get("topics"), list) else [],
+        "rd_languages": list(rd_repo_meta.get("languages", {}).keys()) if isinstance(rd_repo_meta.get("languages"), dict) else [],
+        "rd_manifests": rd_repo_meta.get("manifests", []) if isinstance(rd_repo_meta.get("manifests"), list) else [],
+        "rd_dependencies": rd_repo_meta.get("dependencies", []) if isinstance(rd_repo_meta.get("dependencies"), list) else [],
+        "rd_links": rd_links if isinstance(rd_links, list) else [],
+        "rd_repo_full_name": rd_repo_meta.get("full_name") if isinstance(rd_repo_meta, dict) else None,
+        "ig_author": row["ig_author"],
+        "ig_author_name": row["ig_author_name"],
+        "ig_caption": row["ig_caption"],
+        "ig_transcript": row["ig_transcript"],
+        "ig_ocr_text": row["ig_ocr_text"],
+        "ig_segments": ig_segments if isinstance(ig_segments, list) else [],
+        "ig_ocr_observations": ig_obs,
+        "cu_mentioned_urls": cu_insights.get("mentioned_urls", []) if isinstance(cu_insights.get("mentioned_urls"), list) else [],
+        "cu_code_and_tech": cu_insights.get("code_and_tech", []) if isinstance(cu_insights.get("code_and_tech"), list) else [],
+    }
+    previous = None
+    if row["edr_id"] is not None:
+        previous = {
+            "status": row["edr_status"],
+            "input_hash": row["edr_input_hash"],
+            "resource_count": int(row["edr_resource_count"] or 0),
+            "discovered_at": int(row["edr_discovered_at"]) if row["edr_discovered_at"] is not None else None,
+        }
+    return {"bundle": bundle, "previous": previous}
+
+
+def _pipeline_run_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    keys = row.keys()
+    return {
+        "id": int(row["id"]),
+        "capture_id": int(row["capture_id"]),
+        "source_id": int(row["source_id"]) if row["source_id"] is not None else None,
+        "idempotency_key": row["idempotency_key"],
+        "trigger": row["trigger"],
+        "mode": row["mode"],
+        "status": row["status"],
+        "current_stage": row["current_stage"],
+        "stages_completed": int(row["stages_completed"] or 0),
+        "stages_skipped": int(row["stages_skipped"] or 0),
+        "stages_failed": int(row["stages_failed"] or 0),
+        "stages_total": int(row["stages_total"] or 8),
+        "attempt_count": int(row["attempt_count"] or 1),
+        "retry_of_run_id": int(row["retry_of_run_id"]) if row["retry_of_run_id"] is not None else None,
+        "duration_ms": int(row["duration_ms"] or 0),
+        "last_error": row["last_error"],
+        "started_at": int(row["started_at"]) if row["started_at"] is not None else None,
+        "finished_at": int(row["finished_at"]) if row["finished_at"] is not None else None,
+        "created_at": int(row["created_at"]),
+        "updated_at": int(row["updated_at"]),
+        "capture_title": row["capture_title"] if "capture_title" in keys else None,
+        "capture_original_url": row["capture_original_url"] if "capture_original_url" in keys else None,
+        "capture_original_filename": row["capture_original_filename"] if "capture_original_filename" in keys else None,
+        "capture_input_kind": row["capture_input_kind"] if "capture_input_kind" in keys else None,
+        "platform": row["platform"] if "platform" in keys else None,
+        "source_type": row["source_type"] if "source_type" in keys else None,
+        "linked_shortcode": row["linked_shortcode"] if "linked_shortcode" in keys else None,
+    }
+
+
+def _pipeline_stage_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": int(row["id"]),
+        "run_id": int(row["run_id"]),
+        "capture_id": int(row["capture_id"]),
+        "source_id": int(row["source_id"]) if row["source_id"] is not None else None,
+        "stage": row["stage"],
+        "depends_on": _parse_json_list(row["depends_on_json"]),
+        "status": row["status"],
+        "attempt_count": int(row["attempt_count"] or 0),
+        "max_retries": int(row["max_retries"] or 2),
+        "is_applicable": bool(row["is_applicable"]),
+        "input_hash": row["input_hash"],
+        "output_summary": row["output_summary"],
+        "error_message": row["error_message"],
+        "duration_ms": int(row["duration_ms"] or 0),
+        "started_at": int(row["started_at"]) if row["started_at"] is not None else None,
+        "finished_at": int(row["finished_at"]) if row["finished_at"] is not None else None,
+        "updated_at": int(row["updated_at"]),
+    }
+
+
+def _pipeline_event_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": int(row["id"]),
+        "run_id": int(row["run_id"]),
+        "stage": row["stage"],
+        "level": row["level"],
+        "event_type": row["event_type"],
+        "message": row["message"],
+        "created_at": int(row["created_at"]),
+    }
+
+
+def _load_pipeline_run_full(conn: sqlite3.Connection, run_id: int) -> dict[str, Any] | None:
+    row = conn.execute(
+        """SELECT r.*, c.title AS capture_title, c.original_url AS capture_original_url,
+                  c.original_filename AS capture_original_filename, c.input_kind AS capture_input_kind,
+                  c.linked_shortcode AS linked_shortcode,
+                  s.platform AS platform, s.source_type AS source_type
+           FROM pipeline_runs r
+           LEFT JOIN captures c ON c.id = r.capture_id
+           LEFT JOIN sources s ON s.id = r.source_id
+           WHERE r.id = ?""",
+        (run_id,),
+    ).fetchone()
+    if not row:
+        return None
+    stages = [
+        _pipeline_stage_row_to_dict(sr)
+        for sr in conn.execute(
+            "SELECT * FROM pipeline_stage_runs WHERE run_id = ? ORDER BY id ASC",
+            (run_id,),
+        ).fetchall()
+    ]
+    events = [
+        _pipeline_event_row_to_dict(er)
+        for er in conn.execute(
+            "SELECT * FROM pipeline_events WHERE run_id = ? ORDER BY id ASC LIMIT 200",
+            (run_id,),
+        ).fetchall()
+    ]
+    data = _pipeline_run_row_to_dict(row)
+    data["stages"] = stages
+    data["events"] = events
+    return data
+
+
 def _conn(*, write: bool = True) -> sqlite3.Connection:
     MEDIA_DIR.mkdir(parents=True, exist_ok=True)
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -801,6 +4682,22 @@ def _conn(*, write: bool = True) -> sqlite3.Connection:
     _with_retry(lambda: _ensure_sources_schema(conn))
     _with_retry(lambda: _ensure_metadata_schema(conn))
     _with_retry(lambda: _ensure_media_analysis_schema(conn))
+    _with_retry(lambda: _ensure_visual_analysis_schema(conn))
+    _with_retry(lambda: _ensure_web_extractions_schema(conn))
+    _with_retry(lambda: _ensure_universal_media_schema(conn))
+    _with_retry(lambda: _ensure_repo_doc_schema(conn))
+    _with_retry(lambda: _ensure_understanding_schema(conn))
+    _with_retry(lambda: _ensure_pipeline_schema(conn))
+    _with_retry(lambda: _ensure_stage1_error_schema(conn))
+    _with_retry(lambda: _ensure_explicit_discovery_schema(conn))
+    _with_retry(lambda: _ensure_entity_lab_schema(conn))
+    _with_retry(lambda: _ensure_implicit_lab_schema(conn))
+    _with_retry(lambda: _ensure_classification_lab_schema(conn))
+    _with_retry(lambda: _ensure_registry_lab_schema(conn))
+    _with_retry(lambda: _ensure_evidence_mapping_schema(conn))
+    _with_retry(lambda: _ensure_management_lab_schema(conn))
+    _with_retry(lambda: _ensure_research_lab_schema(conn))
+    _with_retry(lambda: _ensure_relationship_lab_schema(conn))
     return conn
 
 
@@ -4842,6 +8739,6141 @@ def _run_op(payload: dict[str, Any]) -> None:
             _emit({"ok": True, "item": _media_analysis_row_to_dict(row)})
             return
 
+        # Stage 1E: Frame-by-Frame Visual Intelligence (Visual Lab)
+        _svl_select = """SELECT s.id, s.capture_id, s.platform, s.source_type,
+                                s.original_input, s.normalized_url, s.linked_shortcode,
+                                c.input_kind AS capture_input_kind,
+                                c.stored_filename AS capture_stored_filename,
+                                c.original_filename AS capture_original_filename,
+                                c.mime_type AS capture_mime_type,
+                                c.title AS capture_title,
+                                i.media_path AS item_media_path,
+                                va.id AS prev_id,
+                                va.status AS prev_status,
+                                va.acquisition_status AS prev_acquisition_status,
+                                va.acquisition_method AS prev_acquisition_method,
+                                va.media_rel_path AS prev_media_rel_path,
+                                va.sampling_strategy AS prev_sampling_strategy,
+                                va.duration_seconds AS prev_duration_seconds,
+                                va.width AS prev_width,
+                                va.height AS prev_height,
+                                va.candidate_frames_count AS prev_candidate_frames_count,
+                                va.kept_frames_count AS prev_kept_frames_count,
+                                va.dedup_dropped_count AS prev_dedup_dropped_count,
+                                va.scene_changes_detected AS prev_scene_changes_detected,
+                                va.combined_ocr_text AS prev_combined_ocr_text,
+                                va.detected_urls_json AS prev_detected_urls_json,
+                                va.frames_json AS prev_frames_json,
+                                va.analysis_summary_json AS prev_analysis_summary_json,
+                                va.ocr_engine AS prev_ocr_engine,
+                                va.processed_at AS prev_processed_at,
+                                va.last_error AS prev_last_error
+                         FROM sources s
+                         JOIN captures c ON c.id = s.capture_id
+                         LEFT JOIN item i ON i.shortcode = s.linked_shortcode
+                         LEFT JOIN visual_analysis va ON va.source_id = s.id"""
+
+        if op == "list_sources_for_visual_lab":
+            mode = str(payload.get("mode") or "eligible").strip()
+            if mode == "pending":
+                rows = conn.execute(
+                    _svl_select + " WHERE s.source_type IN ('video', 'image') AND va.id IS NULL ORDER BY s.id ASC"
+                ).fetchall()
+            elif mode == "all":
+                rows = conn.execute(_svl_select + " ORDER BY s.id ASC").fetchall()
+            else:
+                rows = conn.execute(
+                    _svl_select + " WHERE s.source_type IN ('video', 'image') ORDER BY s.id ASC"
+                ).fetchall()
+            _emit({"ok": True, "items": [_source_for_visual_lab_dict(r) for r in rows]})
+            return
+
+        if op == "get_source_for_visual_lab":
+            sid = int(payload["source_id"])
+            row = conn.execute(_svl_select + " WHERE s.id = ?", (sid,)).fetchone()
+            if not row:
+                _emit({"error": "Source record not found.", "code": "not_found"}, 4)
+                return
+            _emit({"ok": True, **_source_for_visual_lab_dict(row)})
+            return
+
+        if op == "upsert_visual_analysis":
+            source_id = int(payload["source_id"])
+            src = conn.execute("SELECT id, capture_id FROM sources WHERE id = ?", (source_id,)).fetchone()
+            if not src:
+                _emit({"error": "Source record not found.", "code": "not_found"}, 4)
+                return
+            status = str(payload.get("status") or "unavailable").strip()
+            if status not in _VALID_VISUAL_STATUSES:
+                status = "unavailable"
+            acq_status = str(payload.get("acquisition_status") or "unavailable").strip()
+            if acq_status not in _VALID_ACQ_STATUSES:
+                acq_status = "unavailable"
+            now_s = int(time.time())
+            last_checked = int(payload.get("last_checked_at") or now_s)
+            processed_at = int(payload["processed_at"]) if payload.get("processed_at") is not None else None
+            urls_str = json.dumps(payload.get("detected_urls_json") if isinstance(payload.get("detected_urls_json"), list) else [])
+            frames_str = json.dumps(payload.get("frames_json") if isinstance(payload.get("frames_json"), list) else [])
+            summary_str = json.dumps(payload.get("analysis_summary_json") if isinstance(payload.get("analysis_summary_json"), dict) else {})
+            log_str = json.dumps(payload.get("stage_log_json") if isinstance(payload.get("stage_log_json"), list) else [])
+
+            def _do_upsert_va() -> None:
+                existing = conn.execute(
+                    "SELECT id, attempt_count FROM visual_analysis WHERE source_id = ?",
+                    (source_id,),
+                ).fetchone()
+                if existing:
+                    conn.execute(
+                        """UPDATE visual_analysis
+                           SET status = ?, acquisition_status = ?, acquisition_method = ?,
+                               media_rel_path = ?, sampling_strategy = ?, duration_seconds = ?,
+                               width = ?, height = ?, candidate_frames_count = ?,
+                               kept_frames_count = ?, dedup_dropped_count = ?,
+                               scene_changes_detected = ?, combined_ocr_text = ?,
+                               detected_urls_json = ?, frames_json = ?,
+                               analysis_summary_json = ?, ocr_engine = ?,
+                               processing_ms = ?, stage_log_json = ?, last_error = ?,
+                               preserved_previous = ?, attempt_count = ?,
+                               processed_at = ?, last_checked_at = ?
+                           WHERE source_id = ?""",
+                        (
+                            status,
+                            acq_status,
+                            payload.get("acquisition_method"),
+                            payload.get("media_rel_path"),
+                            str(payload.get("sampling_strategy") or "scene_plus_uniform_dedup"),
+                            float(payload["duration_seconds"]) if payload.get("duration_seconds") is not None else None,
+                            int(payload["width"]) if payload.get("width") is not None else None,
+                            int(payload["height"]) if payload.get("height") is not None else None,
+                            int(payload.get("candidate_frames_count") or 0),
+                            int(payload.get("kept_frames_count") or 0),
+                            int(payload.get("dedup_dropped_count") or 0),
+                            int(payload.get("scene_changes_detected") or 0),
+                            str(payload.get("combined_ocr_text") or ""),
+                            urls_str,
+                            frames_str,
+                            summary_str,
+                            payload.get("ocr_engine"),
+                            int(payload.get("processing_ms") or 0),
+                            log_str,
+                            payload.get("last_error"),
+                            1 if payload.get("preserved_previous") else 0,
+                            int(existing["attempt_count"] or 1) + 1,
+                            processed_at,
+                            last_checked,
+                            source_id,
+                        ),
+                    )
+                else:
+                    conn.execute(
+                        """INSERT INTO visual_analysis (
+                             source_id, capture_id, status, acquisition_status, acquisition_method,
+                             media_rel_path, sampling_strategy, duration_seconds, width, height,
+                             candidate_frames_count, kept_frames_count, dedup_dropped_count,
+                             scene_changes_detected, combined_ocr_text, detected_urls_json,
+                             frames_json, analysis_summary_json, ocr_engine, processing_ms,
+                             stage_log_json, last_error, preserved_previous, attempt_count,
+                             processed_at, last_checked_at
+                           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)""",
+                        (
+                            source_id,
+                            int(src["capture_id"]),
+                            status,
+                            acq_status,
+                            payload.get("acquisition_method"),
+                            payload.get("media_rel_path"),
+                            str(payload.get("sampling_strategy") or "scene_plus_uniform_dedup"),
+                            float(payload["duration_seconds"]) if payload.get("duration_seconds") is not None else None,
+                            int(payload["width"]) if payload.get("width") is not None else None,
+                            int(payload["height"]) if payload.get("height") is not None else None,
+                            int(payload.get("candidate_frames_count") or 0),
+                            int(payload.get("kept_frames_count") or 0),
+                            int(payload.get("dedup_dropped_count") or 0),
+                            int(payload.get("scene_changes_detected") or 0),
+                            str(payload.get("combined_ocr_text") or ""),
+                            urls_str,
+                            frames_str,
+                            summary_str,
+                            payload.get("ocr_engine"),
+                            int(payload.get("processing_ms") or 0),
+                            log_str,
+                            payload.get("last_error"),
+                            1 if payload.get("preserved_previous") else 0,
+                            processed_at,
+                            last_checked,
+                        ),
+                    )
+                conn.commit()
+
+            _with_retry(_do_upsert_va)
+            saved = conn.execute(
+                """SELECT va.*,
+                          s.platform, s.source_type, s.original_input, s.normalized_url,
+                          s.canonical_key, s.linked_shortcode,
+                          c.title AS capture_title, c.input_kind AS capture_input_kind,
+                          c.original_filename AS capture_original_filename
+                   FROM visual_analysis va
+                   JOIN sources s ON s.id = va.source_id
+                   JOIN captures c ON c.id = va.capture_id
+                   WHERE va.source_id = ?""",
+                (source_id,),
+            ).fetchone()
+            _emit({"ok": True, "item": _visual_analysis_row_to_dict(saved)})
+            return
+
+        if op == "list_visual_analysis":
+            status_f = str(payload.get("status") or "").strip()
+            method_f = str(payload.get("acquisition_method") or "").strip()
+            q_f = str(payload.get("q") or "").strip().lower()
+            clauses: list[str] = []
+            params: list[Any] = []
+            if status_f:
+                clauses.append("va.status = ?")
+                params.append(status_f)
+            if method_f:
+                clauses.append("va.acquisition_method = ?")
+                params.append(method_f)
+            if q_f:
+                like = f"%{q_f}%"
+                clauses.append(
+                    "(LOWER(COALESCE(va.combined_ocr_text, '')) LIKE ? OR LOWER(COALESCE(s.original_input, '')) LIKE ? "
+                    "OR LOWER(COALESCE(c.title, '')) LIKE ? OR LOWER(COALESCE(c.original_filename, '')) LIKE ? "
+                    "OR LOWER(COALESCE(s.platform, '')) LIKE ?)"
+                )
+                params.extend([like, like, like, like, like])
+            where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+            rows = conn.execute(
+                f"""SELECT va.*,
+                           s.platform, s.source_type, s.original_input, s.normalized_url,
+                           s.canonical_key, s.linked_shortcode,
+                           c.title AS capture_title, c.input_kind AS capture_input_kind,
+                           c.original_filename AS capture_original_filename
+                    FROM visual_analysis va
+                    JOIN sources s ON s.id = va.source_id
+                    JOIN captures c ON c.id = va.capture_id
+                    {where_sql}
+                    ORDER BY va.last_checked_at DESC, va.id DESC""",
+                tuple(params),
+            ).fetchall()
+
+            sum_row = conn.execute(
+                """SELECT
+                     COUNT(*) AS total_rows,
+                     COALESCE(SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END), 0) AS completed_count,
+                     COALESCE(SUM(CASE WHEN status = 'partial' THEN 1 ELSE 0 END), 0) AS partial_count,
+                     COALESCE(SUM(CASE WHEN status = 'unavailable' THEN 1 ELSE 0 END), 0) AS unavailable_count,
+                     COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) AS failed_count,
+                     COALESCE(SUM(kept_frames_count), 0) AS total_kept_frames,
+                     COALESCE(SUM(dedup_dropped_count), 0) AS total_dedup_dropped,
+                     COALESCE(SUM(CASE WHEN LENGTH(TRIM(combined_ocr_text)) > 0 THEN 1 ELSE 0 END), 0) AS with_ocr_count,
+                     COALESCE(SUM(CASE WHEN preserved_previous = 1 THEN 1 ELSE 0 END), 0) AS preserved_count
+                   FROM visual_analysis"""
+            ).fetchone()
+            pending_eligible = int(
+                conn.execute(
+                    """SELECT COUNT(*)
+                       FROM sources s
+                       LEFT JOIN visual_analysis va ON va.source_id = s.id
+                       WHERE s.source_type IN ('video', 'image') AND va.id IS NULL"""
+                ).fetchone()[0]
+            )
+            eligible_total = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM sources WHERE source_type IN ('video', 'image')"
+                ).fetchone()[0]
+            )
+            _emit({
+                "ok": True,
+                "items": [_visual_analysis_row_to_dict(r) for r in rows],
+                "total": len(rows),
+                "summary": {
+                    "total_rows": int(sum_row["total_rows"] or 0),
+                    "eligible_total": eligible_total,
+                    "pending_eligible": pending_eligible,
+                    "completed_count": int(sum_row["completed_count"] or 0),
+                    "partial_count": int(sum_row["partial_count"] or 0),
+                    "unavailable_count": int(sum_row["unavailable_count"] or 0),
+                    "failed_count": int(sum_row["failed_count"] or 0),
+                    "total_kept_frames": int(sum_row["total_kept_frames"] or 0),
+                    "total_dedup_dropped": int(sum_row["total_dedup_dropped"] or 0),
+                    "with_ocr_count": int(sum_row["with_ocr_count"] or 0),
+                    "preserved_count": int(sum_row["preserved_count"] or 0),
+                },
+            })
+            return
+
+        if op == "get_visual_analysis":
+            sid = int(payload["source_id"])
+            row = conn.execute(
+                """SELECT va.*,
+                          s.platform, s.source_type, s.original_input, s.normalized_url,
+                          s.canonical_key, s.linked_shortcode,
+                          c.title AS capture_title, c.input_kind AS capture_input_kind,
+                          c.original_filename AS capture_original_filename
+                   FROM visual_analysis va
+                   JOIN sources s ON s.id = va.source_id
+                   JOIN captures c ON c.id = va.capture_id
+                   WHERE va.source_id = ?""",
+                (sid,),
+            ).fetchone()
+            if not row:
+                _emit({"error": "Visual analysis record not found.", "code": "not_found"}, 4)
+                return
+            _emit({"ok": True, "item": _visual_analysis_row_to_dict(row)})
+            return
+
+        # Stage 1F: Webpage & Social Content Extraction (Web & Social Lab)
+        _swl_select = """SELECT s.id, s.capture_id, s.platform, s.source_type,
+                                s.original_input, s.normalized_url, s.linked_shortcode,
+                                c.input_kind AS capture_input_kind,
+                                c.title AS capture_title,
+                                i.author AS ig_author,
+                                i.author_name AS ig_author_name,
+                                i.caption AS ig_caption,
+                                i.permalink AS ig_permalink,
+                                i.published_at AS ig_published_at,
+                                i.thumb_path AS ig_thumb_path,
+                                we.id AS prev_id,
+                                we.status AS prev_status,
+                                we.provider AS prev_provider,
+                                we.title AS prev_title,
+                                we.author AS prev_author,
+                                we.site_name AS prev_site_name,
+                                we.canonical_url AS prev_canonical_url,
+                                we.published_at AS prev_published_at,
+                                we.language AS prev_language,
+                                we.excerpt AS prev_excerpt,
+                                we.clean_text AS prev_clean_text,
+                                we.word_count AS prev_word_count,
+                                we.reading_time_min AS prev_reading_time_min,
+                                we.structure_json AS prev_structure_json,
+                                we.links_json AS prev_links_json,
+                                we.media_refs_json AS prev_media_refs_json,
+                                we.social_meta_json AS prev_social_meta_json,
+                                we.provenance_json AS prev_provenance_json,
+                                we.http_status AS prev_http_status,
+                                we.final_url AS prev_final_url,
+                                we.cached_until AS prev_cached_until,
+                                we.extracted_at AS prev_extracted_at,
+                                we.last_error AS prev_last_error
+                         FROM sources s
+                         JOIN captures c ON c.id = s.capture_id
+                         LEFT JOIN item i ON i.shortcode = s.linked_shortcode
+                         LEFT JOIN web_extractions we ON we.source_id = s.id"""
+
+        if op == "list_sources_for_web_lab":
+            mode = str(payload.get("mode") or "eligible").strip()
+            if mode == "pending":
+                rows = conn.execute(
+                    _swl_select + " WHERE s.source_type IN ('website', 'article', 'social_post', 'social_profile') AND we.id IS NULL ORDER BY s.id ASC"
+                ).fetchall()
+            elif mode == "all":
+                rows = conn.execute(_swl_select + " ORDER BY s.id ASC").fetchall()
+            else:
+                rows = conn.execute(
+                    _swl_select + " WHERE s.source_type IN ('website', 'article', 'social_post', 'social_profile') ORDER BY s.id ASC"
+                ).fetchall()
+            _emit({"ok": True, "items": [_source_for_web_lab_dict(r) for r in rows]})
+            return
+
+        if op == "get_source_for_web_lab":
+            sid = int(payload["source_id"])
+            row = conn.execute(_swl_select + " WHERE s.id = ?", (sid,)).fetchone()
+            if not row:
+                _emit({"error": "Source record not found.", "code": "not_found"}, 4)
+                return
+            _emit({"ok": True, **_source_for_web_lab_dict(row)})
+            return
+
+        if op == "upsert_web_extraction":
+            source_id = int(payload["source_id"])
+            src = conn.execute("SELECT id, capture_id FROM sources WHERE id = ?", (source_id,)).fetchone()
+            if not src:
+                _emit({"error": "Source record not found.", "code": "not_found"}, 4)
+                return
+            status = str(payload.get("status") or "unavailable").strip()
+            if status not in _VALID_WEB_STATUSES:
+                status = "unavailable"
+            now_s = int(time.time())
+            last_checked = int(payload.get("last_checked_at") or now_s)
+            extracted_at = int(payload["extracted_at"]) if payload.get("extracted_at") is not None else None
+            cached_until = int(payload["cached_until"]) if payload.get("cached_until") is not None else None
+            struct_str = json.dumps(payload.get("structure_json") if isinstance(payload.get("structure_json"), dict) else {})
+            links_str = json.dumps(payload.get("links_json") if isinstance(payload.get("links_json"), list) else [])
+            media_str = json.dumps(payload.get("media_refs_json") if isinstance(payload.get("media_refs_json"), list) else [])
+            social_val = payload.get("social_meta_json")
+            social_str = json.dumps(social_val) if isinstance(social_val, dict) else None
+            prov_str = json.dumps(payload.get("provenance_json") if isinstance(payload.get("provenance_json"), dict) else {})
+
+            def _do_upsert_we() -> None:
+                existing = conn.execute(
+                    "SELECT id, attempt_count FROM web_extractions WHERE source_id = ?",
+                    (source_id,),
+                ).fetchone()
+                if existing:
+                    conn.execute(
+                        """UPDATE web_extractions
+                           SET status = ?, provider = ?, title = ?, author = ?, site_name = ?,
+                               canonical_url = ?, published_at = ?, language = ?, excerpt = ?,
+                               clean_text = ?, word_count = ?, reading_time_min = ?,
+                               structure_json = ?, links_json = ?, media_refs_json = ?,
+                               social_meta_json = ?, provenance_json = ?, http_status = ?,
+                               final_url = ?, cache_ttl_seconds = ?, cached_until = ?,
+                               extracted_at = ?, last_checked_at = ?, last_error = ?,
+                               preserved_previous = ?, attempt_count = ?
+                           WHERE source_id = ?""",
+                        (
+                            status,
+                            payload.get("provider"),
+                            payload.get("title"),
+                            payload.get("author"),
+                            payload.get("site_name"),
+                            payload.get("canonical_url"),
+                            payload.get("published_at"),
+                            payload.get("language"),
+                            payload.get("excerpt"),
+                            str(payload.get("clean_text") or ""),
+                            int(payload.get("word_count") or 0),
+                            int(payload.get("reading_time_min") or 0),
+                            struct_str,
+                            links_str,
+                            media_str,
+                            social_str,
+                            prov_str,
+                            int(payload["http_status"]) if payload.get("http_status") is not None else None,
+                            payload.get("final_url"),
+                            int(payload.get("cache_ttl_seconds") or 86400),
+                            cached_until,
+                            extracted_at,
+                            last_checked,
+                            payload.get("last_error"),
+                            1 if payload.get("preserved_previous") else 0,
+                            int(existing["attempt_count"] or 1) + 1,
+                            source_id,
+                        ),
+                    )
+                else:
+                    conn.execute(
+                        """INSERT INTO web_extractions (
+                             source_id, capture_id, status, provider, title, author, site_name,
+                             canonical_url, published_at, language, excerpt, clean_text,
+                             word_count, reading_time_min, structure_json, links_json,
+                             media_refs_json, social_meta_json, provenance_json, http_status,
+                             final_url, cache_ttl_seconds, cached_until, extracted_at,
+                             last_checked_at, last_error, preserved_previous, attempt_count
+                           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
+                        (
+                            source_id,
+                            int(src["capture_id"]),
+                            status,
+                            payload.get("provider"),
+                            payload.get("title"),
+                            payload.get("author"),
+                            payload.get("site_name"),
+                            payload.get("canonical_url"),
+                            payload.get("published_at"),
+                            payload.get("language"),
+                            payload.get("excerpt"),
+                            str(payload.get("clean_text") or ""),
+                            int(payload.get("word_count") or 0),
+                            int(payload.get("reading_time_min") or 0),
+                            struct_str,
+                            links_str,
+                            media_str,
+                            social_str,
+                            prov_str,
+                            int(payload["http_status"]) if payload.get("http_status") is not None else None,
+                            payload.get("final_url"),
+                            int(payload.get("cache_ttl_seconds") or 86400),
+                            cached_until,
+                            extracted_at,
+                            last_checked,
+                            payload.get("last_error"),
+                            1 if payload.get("preserved_previous") else 0,
+                        ),
+                    )
+                conn.commit()
+
+            _with_retry(_do_upsert_we)
+            saved = conn.execute(
+                """SELECT we.*,
+                          s.platform, s.source_type, s.original_input, s.normalized_url,
+                          s.canonical_key, s.linked_shortcode,
+                          c.title AS capture_title
+                   FROM web_extractions we
+                   JOIN sources s ON s.id = we.source_id
+                   JOIN captures c ON c.id = we.capture_id
+                   WHERE we.source_id = ?""",
+                (source_id,),
+            ).fetchone()
+            _emit({"ok": True, "item": _web_extraction_row_to_dict(saved)})
+            return
+
+        if op == "list_web_extractions":
+            status_f = str(payload.get("status") or "").strip()
+            provider_f = str(payload.get("provider") or "").strip()
+            q_f = str(payload.get("q") or "").strip().lower()
+            clauses: list[str] = []
+            params: list[Any] = []
+            if status_f:
+                clauses.append("we.status = ?")
+                params.append(status_f)
+            if provider_f:
+                clauses.append("we.provider = ?")
+                params.append(provider_f)
+            if q_f:
+                like = f"%{q_f}%"
+                clauses.append(
+                    "(LOWER(COALESCE(we.title, '')) LIKE ? OR LOWER(COALESCE(we.clean_text, '')) LIKE ? "
+                    "OR LOWER(COALESCE(s.original_input, '')) LIKE ? OR LOWER(COALESCE(s.platform, '')) LIKE ? "
+                    "OR LOWER(COALESCE(c.title, '')) LIKE ?)"
+                )
+                params.extend([like, like, like, like, like])
+            where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+            rows = conn.execute(
+                f"""SELECT we.*,
+                           s.platform, s.source_type, s.original_input, s.normalized_url,
+                           s.canonical_key, s.linked_shortcode,
+                           c.title AS capture_title
+                    FROM web_extractions we
+                    JOIN sources s ON s.id = we.source_id
+                    JOIN captures c ON c.id = we.capture_id
+                    {where_sql}
+                    ORDER BY we.last_checked_at DESC, we.id DESC""",
+                tuple(params),
+            ).fetchall()
+
+            sum_row = conn.execute(
+                """SELECT
+                     COUNT(*) AS total_rows,
+                     COALESCE(SUM(CASE WHEN status = 'extracted' THEN 1 ELSE 0 END), 0) AS extracted_count,
+                     COALESCE(SUM(CASE WHEN status = 'partial' THEN 1 ELSE 0 END), 0) AS partial_count,
+                     COALESCE(SUM(CASE WHEN status = 'unavailable' THEN 1 ELSE 0 END), 0) AS unavailable_count,
+                     COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) AS failed_count,
+                     COALESCE(SUM(word_count), 0) AS total_words,
+                     COALESCE(SUM(CASE WHEN preserved_previous = 1 THEN 1 ELSE 0 END), 0) AS preserved_count
+                   FROM web_extractions"""
+            ).fetchone()
+            pending_eligible = int(
+                conn.execute(
+                    """SELECT COUNT(*)
+                       FROM sources s
+                       LEFT JOIN web_extractions we ON we.source_id = s.id
+                       WHERE s.source_type IN ('website', 'article', 'social_post', 'social_profile') AND we.id IS NULL"""
+                ).fetchone()[0]
+            )
+            eligible_total = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM sources WHERE source_type IN ('website', 'article', 'social_post', 'social_profile')"
+                ).fetchone()[0]
+            )
+            _emit({
+                "ok": True,
+                "items": [_web_extraction_row_to_dict(r) for r in rows],
+                "total": len(rows),
+                "summary": {
+                    "total_rows": int(sum_row["total_rows"] or 0),
+                    "eligible_total": eligible_total,
+                    "pending_eligible": pending_eligible,
+                    "extracted_count": int(sum_row["extracted_count"] or 0),
+                    "partial_count": int(sum_row["partial_count"] or 0),
+                    "unavailable_count": int(sum_row["unavailable_count"] or 0),
+                    "failed_count": int(sum_row["failed_count"] or 0),
+                    "total_words": int(sum_row["total_words"] or 0),
+                    "preserved_count": int(sum_row["preserved_count"] or 0),
+                },
+            })
+            return
+
+        if op == "get_web_extraction":
+            sid = int(payload["source_id"])
+            row = conn.execute(
+                """SELECT we.*,
+                          s.platform, s.source_type, s.original_input, s.normalized_url,
+                          s.canonical_key, s.linked_shortcode,
+                          c.title AS capture_title
+                   FROM web_extractions we
+                   JOIN sources s ON s.id = we.source_id
+                   JOIN captures c ON c.id = we.capture_id
+                   WHERE we.source_id = ?""",
+                (sid,),
+            ).fetchone()
+            if not row:
+                _emit({"error": "Web extraction record not found.", "code": "not_found"}, 4)
+                return
+            _emit({"ok": True, "item": _web_extraction_row_to_dict(row)})
+            return
+
+        if op == "trafilatura_extract":
+            raw_html = str(payload.get("html") or "")
+            target_url = str(payload.get("url") or "").strip() or None
+            favor_precision = bool(payload.get("favor_precision", True))
+            include_tables = bool(payload.get("include_tables", True))
+            include_comments = bool(payload.get("include_comments", False))
+            if not raw_html.strip():
+                _emit({"ok": False, "available": True, "error": "Empty HTML payload."})
+                return
+            if len(raw_html) > 1_500_000:
+                raw_html = raw_html[:1_500_000]
+            try:
+                import warnings as _warnings
+                with _warnings.catch_warnings():
+                    _warnings.simplefilter("ignore")
+                    import trafilatura as _traf  # Apache-2.0, local offline extraction
+            except ImportError as imp_err:
+                _emit({"ok": False, "available": False, "error": f"trafilatura unavailable: {imp_err}"})
+                return
+            try:
+                import warnings as _warnings
+                with _warnings.catch_warnings():
+                    _warnings.simplefilter("ignore")
+                    doc = _traf.bare_extraction(
+                        raw_html,
+                        url=target_url,
+                        favor_precision=favor_precision,
+                        include_tables=include_tables,
+                        include_links=False,
+                        include_comments=include_comments,
+                        deduplicate=True,
+                        with_metadata=True,
+                    )
+                if doc is None:
+                    _emit({
+                        "ok": True,
+                        "available": True,
+                        "version": getattr(_traf, "__version__", None),
+                        "text": "",
+                        "empty": True,
+                    })
+                    return
+                d = doc.as_dict() if hasattr(doc, "as_dict") else (doc if isinstance(doc, dict) else {})
+                text_out = str(d.get("text") or "").strip()[:30_000]
+                cats = d.get("categories")
+                tags = d.get("tags")
+                _emit({
+                    "ok": True,
+                    "available": True,
+                    "version": getattr(_traf, "__version__", None),
+                    "text": text_out,
+                    "title": str(d.get("title") or "").strip()[:300] or None,
+                    "author": str(d.get("author") or "").strip()[:160] or None,
+                    "sitename": str(d.get("sitename") or "").strip()[:120] or None,
+                    "hostname": str(d.get("hostname") or "").strip()[:120] or None,
+                    "date": str(d.get("date") or "").strip()[:64] or None,
+                    "description": str(d.get("description") or "").strip()[:500] or None,
+                    "language": str(d.get("language") or "").strip()[:24] or None,
+                    "image": str(d.get("image") or "").strip()[:600] or None,
+                    "pagetype": str(d.get("pagetype") or "").strip()[:64] or None,
+                    "categories": [str(x).strip() for x in cats[:12]] if isinstance(cats, (list, tuple)) else [],
+                    "tags": [str(x).strip() for x in tags[:16]] if isinstance(tags, (list, tuple)) else [],
+                    "license": str(d.get("license") or "").strip()[:80] or None,
+                })
+            except Exception as traf_err:
+                _emit({
+                    "ok": False,
+                    "available": True,
+                    "version": getattr(_traf, "__version__", None),
+                    "error": f"trafilatura extraction error: {str(traf_err)[:240]}",
+                })
+            return
+
+        if op == "gallery_dl_extract":
+            import glob
+            import ipaddress
+            import mimetypes
+            from urllib.parse import urlparse
+
+            target_url = str(payload.get("url") or "").strip()
+            source_id = int(payload.get("source_id") or 0)
+            max_items = max(1, min(100, int(payload.get("max_items") or 30)))
+            do_download = bool(payload.get("download", True))
+            reuse_existing = bool(payload.get("reuse_existing", True))
+            timeout_s = max(8, min(90, int(payload.get("timeout_s") or 40)))
+            parsed_u = urlparse(target_url)
+            if parsed_u.scheme not in ("http", "https") or not parsed_u.hostname:
+                _emit({"ok": False, "access_status": "unsupported", "error": "Invalid HTTP/HTTPS URL."})
+                return
+            host = parsed_u.hostname.lower().rstrip(".")
+            if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
+                _emit({"ok": False, "access_status": "unsupported", "error": "Blocked non-public hostname."})
+                return
+            try:
+                infos = socket.getaddrinfo(host, None)
+                for info in infos:
+                    ip_obj = ipaddress.ip_address(info[4][0].split("%")[0])
+                    if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_multicast or ip_obj.is_reserved:
+                        _emit({"ok": False, "access_status": "unsupported", "error": "Blocked private or loopback destination IP."})
+                        return
+            except Exception as dns_err:
+                _emit({"ok": False, "access_status": "failed", "error": f"DNS lookup failed for {host}: {str(dns_err)[:140]}"})
+                return
+
+            gdl_bin = shutil.which("gallery-dl") or "/usr/local/bin/gallery-dl"
+            if not os.path.exists(gdl_bin):
+                _emit({"ok": False, "available": False, "access_status": "failed", "error": "gallery-dl binary is not installed."})
+                return
+
+            def _classify_gdl_err(msg: str) -> str:
+                low = msg.lower()
+                if any(k in low for k in ("login", "sign in", "authentication", "cookies", "401", "unauthorized", "private")):
+                    return "authentication_required"
+                if any(k in low for k in ("rate limit", "daily api rate limit", "429", "too many requests")):
+                    return "rate_limited"
+                if any(k in low for k in ("403", "forbidden", "cloudflare", "captcha", "challenge", "blocked")):
+                    return "blocked_external"
+                if any(k in low for k in ("unsupported url", "no suitable extractor", "not supported")):
+                    return "unsupported"
+                return "failed"
+
+            def _extract_retry_after_sec(msg: str) -> int:
+                low = msg.lower()
+                m_sec = re.search(r"retry[-_\s]?after[:=\s]+(\d+)", low)
+                if m_sec:
+                    return max(60, min(86400, int(m_sec.group(1))))
+                if "daily api rate limit" in low:
+                    return 21600
+                if "rate limit" in low or "429" in low:
+                    return 900
+                return 0
+
+            def _probe_image_dims_py(fpath: Path) -> tuple[int | None, int | None]:
+                try:
+                    with open(fpath, "rb") as f:
+                        head = f.read(65536)
+                    if head.startswith(b"\x89PNG\r\n\x1a\n") and len(head) >= 24:
+                        w = int.from_bytes(head[16:20], "big")
+                        h = int.from_bytes(head[20:24], "big")
+                        return (w or None, h or None)
+                    if head[:6] in (b"GIF87a", b"GIF89a") and len(head) >= 10:
+                        w = int.from_bytes(head[6:8], "little")
+                        h = int.from_bytes(head[8:10], "little")
+                        return (w or None, h or None)
+                    if head.startswith(b"\xff\xd8"):
+                        i = 2
+                        while i + 9 < len(head):
+                            if head[i] != 0xFF:
+                                i += 1
+                                continue
+                            marker = head[i + 1]
+                            if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                                h = int.from_bytes(head[i + 5 : i + 7], "big")
+                                w = int.from_bytes(head[i + 7 : i + 9], "big")
+                                return (w or None, h or None)
+                            if marker in (0xD8, 0xD9, 0x01) or (0xD0 <= marker <= 0xD7):
+                                i += 2
+                                continue
+                            seg_len = int.from_bytes(head[i + 2 : i + 4], "big")
+                            if seg_len < 2:
+                                break
+                            i += 2 + seg_len
+                    if head[:4] == b"RIFF" and head[8:12] == b"WEBP" and len(head) >= 30:
+                        chunk = head[12:16]
+                        if chunk == b"VP8X" and len(head) >= 30:
+                            w = 1 + int.from_bytes(head[24:27], "little")
+                            h = 1 + int.from_bytes(head[27:30], "little")
+                            return (w, h)
+                except Exception:
+                    pass
+                return (None, None)
+
+            # Step 1: Dump JSON metadata + ordered item list (strictly anonymous, bounded range)
+            cmd_json = [
+                gdl_bin,
+                "-j",
+                "--range", f"1-{max_items}",
+                "--no-mtime",
+                "--retries", "1",
+                "--",
+                target_url,
+            ]
+            try:
+                proc = subprocess.run(cmd_json, capture_output=True, text=True, timeout=min(timeout_s, 22))
+            except subprocess.TimeoutExpired:
+                _emit({"ok": False, "available": True, "access_status": "failed", "error": "gallery-dl metadata extraction timed out."})
+                return
+            except Exception as e:
+                _emit({"ok": False, "available": True, "access_status": "failed", "error": f"gallery-dl spawn error: {str(e)[:200]}"})
+                return
+
+            stderr_text = (proc.stderr or "").strip()
+            stdout_text = (proc.stdout or "").strip()
+            if proc.returncode != 0 and not stdout_text:
+                err_msg = stderr_text or f"gallery-dl exited with code {proc.returncode}"
+                cls_st = _classify_gdl_err(err_msg)
+                _emit({
+                    "ok": False,
+                    "available": True,
+                    "access_status": cls_st,
+                    "retry_after_seconds": _extract_retry_after_sec(err_msg) if cls_st == "rate_limited" else 0,
+                    "error": err_msg[:300],
+                })
+                return
+
+            parsed_entries: Any = None
+            if stdout_text:
+                try:
+                    parsed_entries = json.loads(stdout_text)
+                except Exception:
+                    parsed_entries = []
+                    for line in stdout_text.splitlines():
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            obj = json.loads(line)
+                            if isinstance(obj, list):
+                                parsed_entries.extend(obj)
+                            else:
+                                parsed_entries.append(obj)
+                        except Exception:
+                            pass
+
+            post_meta: dict[str, Any] = {}
+            raw_items: list[tuple[str, dict[str, Any]]] = []
+            if isinstance(parsed_entries, list):
+                for entry in parsed_entries:
+                    if not isinstance(entry, list) or len(entry) < 2:
+                        continue
+                    code_num = entry[0]
+                    if code_num == 2 and isinstance(entry[1], dict):
+                        post_meta.update(entry[1])
+                    elif code_num == 3 and isinstance(entry[1], str):
+                        item_meta = entry[2] if len(entry) >= 3 and isinstance(entry[2], dict) else {}
+                        raw_items.append((entry[1], item_meta))
+
+            if not raw_items and not post_meta:
+                err_msg = stderr_text or "gallery-dl returned no extractable items or metadata."
+                cls_st = _classify_gdl_err(err_msg) if stderr_text else "failed"
+                _emit({
+                    "ok": False,
+                    "available": True,
+                    "access_status": cls_st,
+                    "retry_after_seconds": _extract_retry_after_sec(err_msg) if cls_st == "rate_limited" else 0,
+                    "error": err_msg[:300],
+                })
+                return
+
+            # Step 2: Bounded download of discovered items when requested
+            base_attach_dir = (DATA_DIR / "media_lab" / "attachments").resolve()
+            src_attach_dir = (base_attach_dir / f"source_{source_id or 'probe'}").resolve()
+            if not str(src_attach_dir).startswith(str(base_attach_dir) + os.sep):
+                _emit({"ok": False, "available": True, "access_status": "failed", "error": "Invalid attachment output path."})
+                return
+
+            downloaded_by_idx: dict[int, Path] = {}
+            dl_err: str | None = None
+            if do_download and raw_items:
+                src_attach_dir.mkdir(parents=True, exist_ok=True)
+                if not reuse_existing:
+                    for old_f in src_attach_dir.iterdir():
+                        if old_f.is_file() and old_f.name.startswith("gdl_"):
+                            try:
+                                old_f.unlink()
+                            except Exception:
+                                pass
+                cmd_dl = [
+                    gdl_bin,
+                    "--range", f"1-{max_items}",
+                    "--filesize-max", "30M",
+                    "--no-mtime",
+                    "--no-part",
+                    "--retries", "1",
+                    "-D", str(src_attach_dir),
+                    "-o", "directory=[]",
+                    "-o", "skip=true" if reuse_existing else "skip=false",
+                    "-f", "gdl_{num:>03}_{filename}.{extension}",
+                    "--",
+                    target_url,
+                ]
+                try:
+                    dl_proc = subprocess.run(cmd_dl, capture_output=True, text=True, timeout=timeout_s)
+                    if dl_proc.returncode != 0 and dl_proc.stderr:
+                        dl_err = dl_proc.stderr.strip()[:240]
+                except subprocess.TimeoutExpired:
+                    dl_err = "gallery-dl asset download timed out."
+                except Exception as e:
+                    dl_err = str(e)[:200]
+
+                files_found = sorted([p for p in src_attach_dir.iterdir() if p.is_file() and p.name.startswith("gdl_") and p.stat().st_size > 0])
+                for pos_idx, fpath in enumerate(files_found):
+                    m_idx = re.match(r"^gdl_(\d{3})_", fpath.name)
+                    slot = (int(m_idx.group(1)) - 1) if m_idx else pos_idx
+                    if slot not in downloaded_by_idx:
+                        downloaded_by_idx[slot] = fpath
+                    else:
+                        downloaded_by_idx[pos_idx] = fpath
+
+            attachments: list[dict[str, Any]] = []
+            for idx, (media_url, imeta) in enumerate(raw_items[:max_items]):
+                ext = str(imeta.get("extension") or "").lower().lstrip(".")
+                local_file = downloaded_by_idx.get(idx)
+                if local_file and not ext:
+                    ext = local_file.suffix.lstrip(".").lower()
+                mime = None
+                if local_file:
+                    mime = mimetypes.guess_type(str(local_file))[0]
+                if not mime and ext:
+                    mime = mimetypes.guess_type(f"file.{ext}")[0]
+                media_type = "video" if (ext in ("mp4", "webm", "mov", "mkv", "m4v") or (mime and mime.startswith("video/"))) else (
+                    "audio" if (ext in ("mp3", "wav", "m4a", "ogg", "opus", "flac", "aac") or (mime and mime.startswith("audio/"))) else "image"
+                )
+                w = int(imeta["width"]) if isinstance(imeta.get("width"), (int, float)) and imeta["width"] > 0 else None
+                h = int(imeta["height"]) if isinstance(imeta.get("height"), (int, float)) and imeta["height"] > 0 else None
+                dur = float(imeta["duration"]) if isinstance(imeta.get("duration"), (int, float)) and imeta["duration"] >= 0 else None
+                fsize = int(local_file.stat().st_size) if local_file and local_file.exists() else None
+                local_rel = str(local_file.relative_to(DATA_DIR / "media_lab")) if local_file else None
+                if local_file and (w is None or h is None or (media_type in ("video", "audio") and dur is None)):
+                    if media_type == "image":
+                        pw, ph = _probe_image_dims_py(local_file)
+                        w = w or pw
+                        h = h or ph
+                    if w is None or h is None or media_type in ("video", "audio"):
+                        try:
+                            pr = probe_dimensions(local_file)
+                            w = w or pr[0]
+                            h = h or pr[1]
+                        except Exception:
+                            pass
+                        if media_type in ("video", "audio") and dur is None:
+                            try:
+                                dur = probe_duration(local_file)
+                            except Exception:
+                                pass
+                extractor_name = str(imeta.get("category") or post_meta.get("category") or "gallery_dl")
+                attachments.append({
+                    "order_index": idx,
+                    "media_type": media_type,
+                    "mime_type": mime or ("image/jpeg" if media_type == "image" else "video/mp4"),
+                    "width": w,
+                    "height": h,
+                    "duration_seconds": dur,
+                    "file_size_bytes": fsize,
+                    "source_url": media_url,
+                    "local_rel_path": local_rel,
+                    "title_or_alt": str(imeta.get("title") or imeta.get("caption") or post_meta.get("title") or "").strip()[:240] or None,
+                    "provenance": f"gallery_dl:{extractor_name}",
+                })
+
+            author_val = None
+            for k in ("author", "uploader", "username", "user", "account", "blog_name", "screen_name"):
+                v = post_meta.get(k)
+                if isinstance(v, dict):
+                    author_val = v.get("name") or v.get("username") or v.get("nick") or v.get("handle")
+                elif isinstance(v, str) and v.strip():
+                    author_val = v.strip()
+                if author_val:
+                    break
+
+            _emit({
+                "ok": True,
+                "available": True,
+                "access_status": "ok",
+                "extractor": str(post_meta.get("category") or "gallery_dl"),
+                "metadata": {
+                    "title": str(post_meta.get("title") or post_meta.get("filename") or "").strip()[:300] or None,
+                    "description": str(post_meta.get("description") or post_meta.get("content") or post_meta.get("caption") or "").strip()[:2000] or None,
+                    "author": str(author_val).strip()[:160] if author_val else None,
+                    "date": str(post_meta.get("date") or "").strip()[:64] or None,
+                    "count": int(post_meta.get("count") or len(attachments)),
+                },
+                "attachments": attachments,
+                "download_warning": dl_err,
+            })
+            return
+
+        if op == "playwright_inspect":
+            import ipaddress
+            from urllib.parse import urlparse
+
+            target_url = str(payload.get("url") or "").strip()
+            timeout_ms = max(5000, min(30000, int(payload.get("timeout_ms") or 20000)))
+            parsed_u = urlparse(target_url)
+            if parsed_u.scheme not in ("http", "https") or not parsed_u.hostname:
+                _emit({"ok": False, "error": "Invalid HTTP/HTTPS URL for Playwright inspection."})
+                return
+
+            def _is_public_url(u_str: str) -> tuple[bool, str]:
+                try:
+                    pu = urlparse(u_str)
+                    if pu.scheme not in ("http", "https") or not pu.hostname:
+                        return False, "Unsupported scheme"
+                    h = pu.hostname.lower().rstrip(".")
+                    if h == "localhost" or h.endswith((".localhost", ".local", ".internal")):
+                        return False, "Blocked local hostname"
+                    for info in socket.getaddrinfo(h, None):
+                        ip_obj = ipaddress.ip_address(info[4][0].split("%")[0])
+                        if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_multicast or ip_obj.is_reserved:
+                            return False, "Blocked private destination IP"
+                    return True, ""
+                except Exception as exc:
+                    return False, f"DNS check failed: {str(exc)[:100]}"
+
+            ok_u, reason_u = _is_public_url(target_url)
+            if not ok_u:
+                _emit({"ok": False, "blocked_ssrf": True, "error": reason_u})
+                return
+
+            try:
+                from playwright.sync_api import sync_playwright
+            except ImportError as imp_err:
+                _emit({"ok": False, "available": False, "error": f"playwright unavailable: {imp_err}"})
+                return
+
+            exec_candidates = [
+                os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE", "").strip(),
+                "/ms-playwright/chromium_headless_shell-1247/chrome-headless-shell-linux64/chrome-headless-shell",
+            ]
+            exec_path = next((p for p in exec_candidates if p and os.path.exists(p)), None)
+            if not exec_path:
+                for p in sorted(Path("/ms-playwright").glob("chromium*/**/chrome-headless-shell")):
+                    exec_path = str(p)
+                    break
+
+            try:
+                with sync_playwright() as p:
+                    launch_kwargs: dict[str, Any] = {
+                        "headless": True,
+                        "args": ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
+                    }
+                    if exec_path:
+                        launch_kwargs["executable_path"] = exec_path
+                    browser = p.chromium.launch(**launch_kwargs)
+                    try:
+                        context = browser.new_context(
+                            viewport={"width": 1280, "height": 900},
+                            user_agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                        )
+                        page = context.new_page()
+                        page.set_default_timeout(timeout_ms)
+
+                        def _route_guard(route: Any) -> None:
+                            req = route.request
+                            rurl = req.url
+                            if rurl.startswith(("data:", "blob:")):
+                                route.continue_()
+                                return
+                            if req.resource_type in ("font", "beacon"):
+                                route.abort()
+                                return
+                            # Enforce SSRF check on document navigations
+                            if req.is_navigation_request():
+                                ok_nav, _ = _is_public_url(rurl)
+                                if not ok_nav:
+                                    route.abort()
+                                    return
+                            route.continue_()
+
+                        page.route("**/*", _route_guard)
+                        resp = page.goto(target_url, wait_until="domcontentloaded", timeout=timeout_ms)
+                        try:
+                            page.wait_for_load_state("networkidle", timeout=3500)
+                        except Exception:
+                            page.wait_for_timeout(1200)
+
+                        http_status = resp.status if resp else None
+                        final_url = page.url
+                        title = page.title() or None
+                        html = page.content() or ""
+                        dom_info = page.evaluate("""() => {
+                            const imgs = Array.from(document.querySelectorAll('img')).map((el, i) => ({
+                                url: el.currentSrc || el.src || el.getAttribute('data-src') || '',
+                                alt: (el.alt || '').slice(0, 200),
+                                width: el.naturalWidth || Number(el.getAttribute('width')) || null,
+                                height: el.naturalHeight || Number(el.getAttribute('height')) || null,
+                                order: i
+                            })).filter(x => /^https?:\\/\\//i.test(x.url));
+                            const videos = Array.from(document.querySelectorAll('video, video source')).map((el, i) => ({
+                                url: el.currentSrc || el.src || '',
+                                poster: el.poster || null,
+                                width: el.videoWidth || null,
+                                height: el.videoHeight || null,
+                                duration: Number.isFinite(el.duration) ? el.duration : null,
+                                order: i
+                            })).filter(x => /^https?:\\/\\//i.test(x.url));
+                            const audios = Array.from(document.querySelectorAll('audio, audio source')).map((el, i) => ({
+                                url: el.currentSrc || el.src || '',
+                                duration: Number.isFinite(el.duration) ? el.duration : null,
+                                order: i
+                            })).filter(x => /^https?:\\/\\//i.test(x.url));
+                            const metaImgs = Array.from(document.querySelectorAll('meta[property="og:image"], meta[name="twitter:image"], meta[property="og:video"], meta[property="og:video:secure_url"]'))
+                                .map(m => ({ prop: m.getAttribute('property') || m.getAttribute('name') || '', content: m.getAttribute('content') || '' }))
+                                .filter(x => /^https?:\\/\\//i.test(x.content));
+                            const bodyText = (document.body?.innerText || '').trim();
+                            return { imgs: imgs.slice(0, 40), videos: videos.slice(0, 15), audios: audios.slice(0, 10), metaImgs, bodyTextLen: bodyText.length };
+                        }""")
+                        _emit({
+                            "ok": True,
+                            "available": True,
+                            "http_status": http_status,
+                            "final_url": final_url,
+                            "title": title,
+                            "html": html[:1_500_000],
+                            "dom_images": dom_info.get("imgs", []),
+                            "dom_videos": dom_info.get("videos", []),
+                            "dom_audios": dom_info.get("audios", []),
+                            "dom_meta_media": dom_info.get("metaImgs", []),
+                            "body_text_len": dom_info.get("bodyTextLen", 0),
+                        })
+                    finally:
+                        browser.close()
+            except Exception as pw_err:
+                _emit({"ok": False, "available": True, "error": f"Playwright render error: {str(pw_err)[:240]}"})
+            return
+
+        if op == "get_domain_cooldown":
+            domain = str(payload.get("domain") or "").strip().lower()
+            now_s = int(time.time())
+            row = conn.execute("SELECT * FROM universal_domain_cooldowns WHERE domain = ?", (domain,)).fetchone()
+            if not row:
+                _emit({"ok": True, "active": False, "cooldown": None})
+                return
+            cd = dict(row)
+            active = int(cd["cooldown_until"]) > now_s
+            cd["remaining_seconds"] = max(0, int(cd["cooldown_until"]) - now_s)
+            cd["active"] = active
+            _emit({"ok": True, "active": active, "cooldown": cd})
+            return
+
+        if op == "set_domain_cooldown":
+            domain = str(payload.get("domain") or "").strip().lower()
+            if not domain:
+                _emit({"error": "domain is required.", "code": "invalid_input"}, 4)
+                return
+            now_s = int(time.time())
+            retry_after = max(30, min(86400, int(payload.get("retry_after_seconds") or 900)))
+            cooldown_until = now_s + retry_after
+            reason = str(payload.get("reason") or "rate_limited")[:240]
+            last_err = str(payload.get("last_error") or "")[:320]
+            def _do_set_cd() -> None:
+                conn.execute(
+                    """INSERT INTO universal_domain_cooldowns (
+                         domain, cooldown_until, retry_after_seconds, reason, hit_count, last_error, updated_at
+                       ) VALUES (?, ?, ?, ?, 1, ?, ?)
+                       ON CONFLICT(domain) DO UPDATE SET
+                         cooldown_until = excluded.cooldown_until,
+                         retry_after_seconds = excluded.retry_after_seconds,
+                         reason = excluded.reason,
+                         hit_count = universal_domain_cooldowns.hit_count + 1,
+                         last_error = excluded.last_error,
+                         updated_at = excluded.updated_at""",
+                    (domain, cooldown_until, retry_after, reason, last_err, now_s),
+                )
+                conn.commit()
+            _with_retry(_do_set_cd)
+            row = conn.execute("SELECT * FROM universal_domain_cooldowns WHERE domain = ?", (domain,)).fetchone()
+            cd = dict(row) if row else {}
+            cd["remaining_seconds"] = max(0, int(cd.get("cooldown_until", 0)) - now_s)
+            cd["active"] = True
+            _emit({"ok": True, "cooldown": cd})
+            return
+
+        if op == "clear_domain_cooldown":
+            domain = str(payload.get("domain") or "").strip().lower()
+            conn.execute("DELETE FROM universal_domain_cooldowns WHERE domain = ?", (domain,))
+            conn.commit()
+            _emit({"ok": True})
+            return
+
+        if op == "upsert_universal_media":
+            source_id = int(payload["source_id"])
+            src = conn.execute("SELECT id, capture_id FROM sources WHERE id = ?", (source_id,)).fetchone()
+            if not src:
+                _emit({"error": "Source record not found.", "code": "not_found"}, 4)
+                return
+            status = str(payload.get("status") or "failed").strip()
+            if status not in _VALID_UNIVERSAL_MEDIA_STATUSES:
+                status = "failed"
+            meta_status = str(payload.get("metadata_status") or "unavailable").strip()
+            text_status = str(payload.get("text_status") or "unavailable").strip()
+            att_disc_status = str(payload.get("attachment_discovery_status") or "none_found").strip()
+            media_pers_status = str(payload.get("media_persistence_status") or "none").strip()
+            now_s = int(time.time())
+            last_checked = int(payload.get("last_checked_at") or now_s)
+            extracted_at = int(payload["extracted_at"]) if payload.get("extracted_at") is not None else None
+            meta_str = json.dumps(payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}, ensure_ascii=False)
+            text_str = json.dumps(payload.get("text") if isinstance(payload.get("text"), dict) else {}, ensure_ascii=False)
+            imgs_val = payload.get("images") if isinstance(payload.get("images"), list) else []
+            va_val = payload.get("video_audio") if isinstance(payload.get("video_audio"), list) else []
+            att_val = payload.get("attachments") if isinstance(payload.get("attachments"), list) else []
+            diag_str = json.dumps(payload.get("diagnostics") if isinstance(payload.get("diagnostics"), dict) else {}, ensure_ascii=False)
+            budgets_str = json.dumps(payload.get("budgets") if isinstance(payload.get("budgets"), dict) else {}, ensure_ascii=False)
+            pers_sum_str = json.dumps(payload.get("persistence_summary") if isinstance(payload.get("persistence_summary"), dict) else {}, ensure_ascii=False)
+
+            def _do_upsert_um() -> None:
+                existing = conn.execute(
+                    "SELECT id, attempt_count FROM universal_media_extractions WHERE source_id = ?",
+                    (source_id,),
+                ).fetchone()
+                vals = (
+                    status,
+                    meta_status,
+                    text_status,
+                    att_disc_status,
+                    media_pers_status,
+                    payload.get("adapter_used"),
+                    meta_str,
+                    text_str,
+                    json.dumps(imgs_val, ensure_ascii=False),
+                    json.dumps(va_val, ensure_ascii=False),
+                    json.dumps(att_val, ensure_ascii=False),
+                    diag_str,
+                    budgets_str,
+                    pers_sum_str,
+                    int(payload.get("media_count") or len(att_val)),
+                    int(payload.get("images_count") or len(imgs_val)),
+                    int(payload.get("video_audio_count") or len(va_val)),
+                    int(payload.get("text_word_count") or 0),
+                    int(payload["http_status"]) if payload.get("http_status") is not None else None,
+                    payload.get("final_url"),
+                    payload.get("last_error"),
+                    extracted_at,
+                    last_checked,
+                )
+                if existing:
+                    conn.execute(
+                        """UPDATE universal_media_extractions
+                           SET status = ?, metadata_status = ?, text_status = ?,
+                               attachment_discovery_status = ?, media_persistence_status = ?,
+                               adapter_used = ?, metadata_json = ?, text_json = ?,
+                               images_json = ?, video_audio_json = ?, attachments_json = ?,
+                               diagnostics_json = ?, budgets_json = ?, persistence_summary_json = ?,
+                               media_count = ?, images_count = ?,
+                               video_audio_count = ?, text_word_count = ?, http_status = ?,
+                               final_url = ?, last_error = ?, extracted_at = ?, last_checked_at = ?,
+                               attempt_count = attempt_count + 1
+                           WHERE source_id = ?""",
+                        vals + (source_id,),
+                    )
+                else:
+                    conn.execute(
+                        """INSERT INTO universal_media_extractions (
+                             source_id, capture_id, status, metadata_status, text_status,
+                             attachment_discovery_status, media_persistence_status,
+                             adapter_used, metadata_json, text_json,
+                             images_json, video_audio_json, attachments_json, diagnostics_json,
+                             budgets_json, persistence_summary_json,
+                             media_count, images_count, video_audio_count, text_word_count,
+                             http_status, final_url, last_error, extracted_at, last_checked_at,
+                             attempt_count
+                           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
+                        (source_id, int(src["capture_id"])) + vals,
+                    )
+                # Sync normalized universal_attachments table idempotently (preserving prior downloads)
+                cap_id = int(src["capture_id"])
+                for idx_a, att in enumerate(att_val):
+                    if not isinstance(att, dict):
+                        continue
+                    s_url = str(att.get("source_url") or "").strip()
+                    if not s_url:
+                        continue
+                    dl_state = str(att.get("download_state") or ("downloaded" if att.get("local_rel_path") else "queued"))
+                    conn.execute(
+                        """INSERT INTO universal_attachments (
+                             source_id, capture_id, order_index, media_type, mime_type,
+                             width, height, duration_seconds, file_size_bytes, source_url,
+                             local_rel_path, title_or_alt, provenance, download_state,
+                             download_error, skip_reason, attempt_count, last_attempt_at, sha256
+                           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                           ON CONFLICT(source_id, source_url) DO UPDATE SET
+                             order_index = excluded.order_index,
+                             media_type = excluded.media_type,
+                             mime_type = COALESCE(excluded.mime_type, universal_attachments.mime_type),
+                             width = COALESCE(excluded.width, universal_attachments.width),
+                             height = COALESCE(excluded.height, universal_attachments.height),
+                             duration_seconds = COALESCE(excluded.duration_seconds, universal_attachments.duration_seconds),
+                             file_size_bytes = COALESCE(excluded.file_size_bytes, universal_attachments.file_size_bytes),
+                             local_rel_path = COALESCE(excluded.local_rel_path, universal_attachments.local_rel_path),
+                             title_or_alt = COALESCE(excluded.title_or_alt, universal_attachments.title_or_alt),
+                             provenance = COALESCE(excluded.provenance, universal_attachments.provenance),
+                             download_state = excluded.download_state,
+                             download_error = excluded.download_error,
+                             skip_reason = excluded.skip_reason,
+                             attempt_count = MAX(universal_attachments.attempt_count, excluded.attempt_count),
+                             last_attempt_at = COALESCE(excluded.last_attempt_at, universal_attachments.last_attempt_at),
+                             sha256 = COALESCE(excluded.sha256, universal_attachments.sha256)""",
+                        (
+                            source_id,
+                            cap_id,
+                            int(att.get("order_index") if att.get("order_index") is not None else idx_a),
+                            str(att.get("media_type") or "image"),
+                            att.get("mime_type"),
+                            att.get("width"),
+                            att.get("height"),
+                            att.get("duration_seconds"),
+                            att.get("file_size_bytes"),
+                            s_url,
+                            att.get("local_rel_path"),
+                            att.get("title_or_alt"),
+                            att.get("provenance"),
+                            dl_state,
+                            att.get("download_error"),
+                            att.get("skip_reason"),
+                            int(att.get("attempt_count") or (1 if att.get("last_attempt_at") else 0)),
+                            att.get("last_attempt_at"),
+                            att.get("sha256"),
+                        ),
+                    )
+                conn.commit()
+
+            _with_retry(_do_upsert_um)
+            saved = conn.execute(
+                """SELECT um.*,
+                          s.platform, s.source_type, s.original_input, s.normalized_url,
+                          s.canonical_key,
+                          c.title AS capture_title
+                   FROM universal_media_extractions um
+                   JOIN sources s ON s.id = um.source_id
+                   JOIN captures c ON c.id = um.capture_id
+                   WHERE um.source_id = ?""",
+                (source_id,),
+            ).fetchone()
+            _emit({"ok": True, "item": _universal_media_row_to_dict(saved)})
+            return
+
+        if op == "get_universal_media":
+            sid = int(payload["source_id"])
+            row = conn.execute(
+                """SELECT um.*,
+                          s.platform, s.source_type, s.original_input, s.normalized_url,
+                          s.canonical_key,
+                          c.title AS capture_title
+                   FROM universal_media_extractions um
+                   JOIN sources s ON s.id = um.source_id
+                   JOIN captures c ON c.id = um.capture_id
+                   WHERE um.source_id = ?""",
+                (sid,),
+            ).fetchone()
+            if not row:
+                _emit({"error": "Universal media record not found.", "code": "not_found"}, 4)
+                return
+            _emit({"ok": True, "item": _universal_media_row_to_dict(row)})
+            return
+
+        if op == "list_universal_media":
+            status_f = str(payload.get("status") or "").strip()
+            platform_f = str(payload.get("platform") or "").strip().lower()
+            clauses: list[str] = []
+            params: list[Any] = []
+            if status_f:
+                clauses.append("um.status = ?")
+                params.append(status_f)
+            if platform_f:
+                clauses.append("LOWER(s.platform) = ?")
+                params.append(platform_f)
+            where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+            rows = conn.execute(
+                f"""SELECT um.*,
+                           s.platform, s.source_type, s.original_input, s.normalized_url,
+                           s.canonical_key,
+                           c.title AS capture_title
+                    FROM universal_media_extractions um
+                    JOIN sources s ON s.id = um.source_id
+                    JOIN captures c ON c.id = um.capture_id
+                    {where_sql}
+                    ORDER BY um.last_checked_at DESC, um.id DESC
+                    LIMIT 250""",
+                tuple(params),
+            ).fetchall()
+            _emit({"ok": True, "items": [_universal_media_row_to_dict(r) for r in rows], "total": len(rows)})
+            return
+
+        # Stage 1G: Repository & Document Extraction (Repo & Doc Lab) operations
+        _srd_select = """SELECT s.id, s.capture_id, s.platform, s.source_type,
+                                s.original_input, s.normalized_url, s.linked_shortcode,
+                                c.input_kind AS capture_input_kind, c.title AS capture_title,
+                                c.original_filename AS capture_original_filename,
+                                c.stored_filename AS capture_stored_filename,
+                                c.mime_type AS capture_mime_type,
+                                c.file_ext AS capture_file_ext,
+                                c.file_size_bytes AS capture_file_size_bytes,
+                                rd.id AS prev_id, rd.kind AS prev_kind, rd.status AS prev_status,
+                                rd.provider AS prev_provider, rd.title AS prev_title,
+                                rd.description AS prev_description,
+                                rd.owner_or_author AS prev_owner_or_author,
+                                rd.format_label AS prev_format_label,
+                                rd.language AS prev_language, rd.license AS prev_license,
+                                rd.default_branch AS prev_default_branch,
+                                rd.canonical_url AS prev_canonical_url,
+                                rd.clean_text AS prev_clean_text, rd.excerpt AS prev_excerpt,
+                                rd.word_count AS prev_word_count, rd.char_count AS prev_char_count,
+                                rd.line_count AS prev_line_count, rd.page_count AS prev_page_count,
+                                rd.reading_time_min AS prev_reading_time_min,
+                                rd.file_count AS prev_file_count,
+                                rd.file_size_bytes AS prev_file_size_bytes,
+                                rd.repo_meta_json AS prev_repo_meta_json,
+                                rd.doc_meta_json AS prev_doc_meta_json,
+                                rd.structure_json AS prev_structure_json,
+                                rd.file_tree_json AS prev_file_tree_json,
+                                rd.links_json AS prev_links_json,
+                                rd.provenance_json AS prev_provenance_json,
+                                rd.http_status AS prev_http_status, rd.final_url AS prev_final_url,
+                                rd.cached_until AS prev_cached_until,
+                                rd.extracted_at AS prev_extracted_at,
+                                rd.last_error AS prev_last_error
+                         FROM sources s
+                         JOIN captures c ON c.id = s.capture_id
+                         LEFT JOIN repo_doc_extractions rd ON rd.source_id = s.id"""
+
+        if op == "list_sources_for_repo_doc_lab":
+            mode = str(payload.get("mode") or "eligible").strip()
+            if mode == "pending":
+                rows = conn.execute(
+                    _srd_select + " WHERE s.source_type IN ('repository', 'document') AND rd.id IS NULL ORDER BY s.id ASC"
+                ).fetchall()
+            elif mode == "all":
+                rows = conn.execute(_srd_select + " ORDER BY s.id ASC").fetchall()
+            else:
+                rows = conn.execute(
+                    _srd_select + " WHERE s.source_type IN ('repository', 'document') ORDER BY s.id ASC"
+                ).fetchall()
+            _emit({"ok": True, "items": [_source_for_repo_doc_dict(r) for r in rows]})
+            return
+
+        if op == "get_source_for_repo_doc_lab":
+            sid = int(payload["source_id"])
+            row = conn.execute(_srd_select + " WHERE s.id = ?", (sid,)).fetchone()
+            if not row:
+                _emit({"error": "Source record not found.", "code": "not_found"}, 4)
+                return
+            _emit({"ok": True, **_source_for_repo_doc_dict(row)})
+            return
+
+        if op == "upsert_repo_doc_extraction":
+            source_id = int(payload["source_id"])
+            src = conn.execute("SELECT id, capture_id FROM sources WHERE id = ?", (source_id,)).fetchone()
+            if not src:
+                _emit({"error": "Source record not found.", "code": "not_found"}, 4)
+                return
+            kind = str(payload.get("kind") or "document").strip()
+            if kind not in _VALID_REPO_DOC_KINDS:
+                kind = "document"
+            status = str(payload.get("status") or "unavailable").strip()
+            if status not in _VALID_REPO_DOC_STATUSES:
+                status = "unavailable"
+            now_s = int(time.time())
+            last_checked = int(payload.get("last_checked_at") or now_s)
+            extracted_at = int(payload["extracted_at"]) if payload.get("extracted_at") is not None else None
+            cached_until = int(payload["cached_until"]) if payload.get("cached_until") is not None else None
+            repo_meta_val = payload.get("repo_meta_json")
+            repo_meta_str = json.dumps(repo_meta_val) if isinstance(repo_meta_val, dict) else None
+            doc_meta_val = payload.get("doc_meta_json")
+            doc_meta_str = json.dumps(doc_meta_val) if isinstance(doc_meta_val, dict) else None
+            struct_str = json.dumps(payload.get("structure_json") if isinstance(payload.get("structure_json"), dict) else _DEFAULT_RD_STRUCT)
+            tree_str = json.dumps(payload.get("file_tree_json") if isinstance(payload.get("file_tree_json"), list) else [])
+            links_str = json.dumps(payload.get("links_json") if isinstance(payload.get("links_json"), list) else [])
+            prov_str = json.dumps(payload.get("provenance_json") if isinstance(payload.get("provenance_json"), dict) else {})
+
+            def _do_upsert_rd() -> None:
+                existing = conn.execute(
+                    "SELECT id, attempt_count FROM repo_doc_extractions WHERE source_id = ?",
+                    (source_id,),
+                ).fetchone()
+                if existing:
+                    conn.execute(
+                        """UPDATE repo_doc_extractions
+                           SET kind = ?, status = ?, provider = ?, title = ?, description = ?,
+                               owner_or_author = ?, format_label = ?, language = ?, license = ?,
+                               default_branch = ?, canonical_url = ?, clean_text = ?, excerpt = ?,
+                               word_count = ?, char_count = ?, line_count = ?, page_count = ?,
+                               reading_time_min = ?, file_count = ?, file_size_bytes = ?,
+                               repo_meta_json = ?, doc_meta_json = ?, structure_json = ?,
+                               file_tree_json = ?, links_json = ?, provenance_json = ?,
+                               http_status = ?, final_url = ?, cache_ttl_seconds = ?,
+                               cached_until = ?, extracted_at = ?, last_checked_at = ?,
+                               last_error = ?, preserved_previous = ?, attempt_count = ?
+                           WHERE source_id = ?""",
+                        (
+                            kind, status, payload.get("provider"), payload.get("title"),
+                            payload.get("description"), payload.get("owner_or_author"),
+                            payload.get("format_label"), payload.get("language"),
+                            payload.get("license"), payload.get("default_branch"),
+                            payload.get("canonical_url"), str(payload.get("clean_text") or ""),
+                            payload.get("excerpt"), int(payload.get("word_count") or 0),
+                            int(payload.get("char_count") or 0), int(payload.get("line_count") or 0),
+                            int(payload["page_count"]) if payload.get("page_count") is not None else None,
+                            int(payload.get("reading_time_min") or 0), int(payload.get("file_count") or 0),
+                            int(payload["file_size_bytes"]) if payload.get("file_size_bytes") is not None else None,
+                            repo_meta_str, doc_meta_str, struct_str, tree_str, links_str, prov_str,
+                            int(payload["http_status"]) if payload.get("http_status") is not None else None,
+                            payload.get("final_url"), int(payload.get("cache_ttl_seconds") or 86400),
+                            cached_until, extracted_at, last_checked, payload.get("last_error"),
+                            1 if payload.get("preserved_previous") else 0,
+                            int(existing["attempt_count"] or 1) + 1, source_id,
+                        ),
+                    )
+                else:
+                    conn.execute(
+                        """INSERT INTO repo_doc_extractions (
+                             source_id, capture_id, kind, status, provider, title, description,
+                             owner_or_author, format_label, language, license, default_branch,
+                             canonical_url, clean_text, excerpt, word_count, char_count, line_count,
+                             page_count, reading_time_min, file_count, file_size_bytes,
+                             repo_meta_json, doc_meta_json, structure_json, file_tree_json,
+                             links_json, provenance_json, http_status, final_url,
+                             cache_ttl_seconds, cached_until, extracted_at, last_checked_at,
+                             last_error, preserved_previous, attempt_count
+                           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
+                        (
+                            source_id, int(src["capture_id"]), kind, status, payload.get("provider"),
+                            payload.get("title"), payload.get("description"), payload.get("owner_or_author"),
+                            payload.get("format_label"), payload.get("language"), payload.get("license"),
+                            payload.get("default_branch"), payload.get("canonical_url"),
+                            str(payload.get("clean_text") or ""), payload.get("excerpt"),
+                            int(payload.get("word_count") or 0), int(payload.get("char_count") or 0),
+                            int(payload.get("line_count") or 0),
+                            int(payload["page_count"]) if payload.get("page_count") is not None else None,
+                            int(payload.get("reading_time_min") or 0), int(payload.get("file_count") or 0),
+                            int(payload["file_size_bytes"]) if payload.get("file_size_bytes") is not None else None,
+                            repo_meta_str, doc_meta_str, struct_str, tree_str, links_str, prov_str,
+                            int(payload["http_status"]) if payload.get("http_status") is not None else None,
+                            payload.get("final_url"), int(payload.get("cache_ttl_seconds") or 86400),
+                            cached_until, extracted_at, last_checked, payload.get("last_error"),
+                            1 if payload.get("preserved_previous") else 0,
+                        ),
+                    )
+                conn.commit()
+
+            _with_retry(_do_upsert_rd)
+            saved = conn.execute(
+                """SELECT rd.*,
+                          s.platform, s.source_type, s.original_input, s.normalized_url,
+                          s.canonical_key, s.linked_shortcode,
+                          c.title AS capture_title, c.input_kind AS capture_input_kind,
+                          c.original_filename AS capture_original_filename
+                   FROM repo_doc_extractions rd
+                   JOIN sources s ON s.id = rd.source_id
+                   JOIN captures c ON c.id = rd.capture_id
+                   WHERE rd.source_id = ?""",
+                (source_id,),
+            ).fetchone()
+            _emit({"ok": True, "item": _repo_doc_row_to_dict(saved)})
+            return
+
+        if op == "list_repo_doc_extractions":
+            kind_f = str(payload.get("kind") or "").strip()
+            status_f = str(payload.get("status") or "").strip()
+            provider_f = str(payload.get("provider") or "").strip()
+            q_f = str(payload.get("q") or "").strip().lower()
+            clauses = []
+            params = []
+            if kind_f:
+                clauses.append("rd.kind = ?")
+                params.append(kind_f)
+            if status_f:
+                clauses.append("rd.status = ?")
+                params.append(status_f)
+            if provider_f:
+                clauses.append("rd.provider = ?")
+                params.append(provider_f)
+            if q_f:
+                like = f"%{q_f}%"
+                clauses.append(
+                    "(LOWER(COALESCE(rd.title, '')) LIKE ? OR LOWER(COALESCE(rd.description, '')) LIKE ? "
+                    "OR LOWER(COALESCE(rd.clean_text, '')) LIKE ? OR LOWER(COALESCE(s.original_input, '')) LIKE ? "
+                    "OR LOWER(COALESCE(c.title, '')) LIKE ? OR LOWER(COALESCE(c.original_filename, '')) LIKE ?)"
+                )
+                params.extend([like, like, like, like, like, like])
+            where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+            rows = conn.execute(
+                f"""SELECT rd.*,
+                           s.platform, s.source_type, s.original_input, s.normalized_url,
+                           s.canonical_key, s.linked_shortcode,
+                           c.title AS capture_title, c.input_kind AS capture_input_kind,
+                           c.original_filename AS capture_original_filename
+                    FROM repo_doc_extractions rd
+                    JOIN sources s ON s.id = rd.source_id
+                    JOIN captures c ON c.id = rd.capture_id
+                    {where_sql}
+                    ORDER BY rd.last_checked_at DESC, rd.id DESC""",
+                tuple(params),
+            ).fetchall()
+
+            sum_row = conn.execute(
+                """SELECT
+                     COUNT(*) AS total_rows,
+                     COALESCE(SUM(CASE WHEN kind = 'repository' THEN 1 ELSE 0 END), 0) AS repo_count,
+                     COALESCE(SUM(CASE WHEN kind = 'document' THEN 1 ELSE 0 END), 0) AS doc_count,
+                     COALESCE(SUM(CASE WHEN status = 'extracted' THEN 1 ELSE 0 END), 0) AS extracted_count,
+                     COALESCE(SUM(CASE WHEN status = 'partial' THEN 1 ELSE 0 END), 0) AS partial_count,
+                     COALESCE(SUM(CASE WHEN status = 'unavailable' THEN 1 ELSE 0 END), 0) AS unavailable_count,
+                     COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) AS failed_count,
+                     COALESCE(SUM(word_count), 0) AS total_words,
+                     COALESCE(SUM(file_count), 0) AS total_files,
+                     COALESCE(SUM(CASE WHEN preserved_previous = 1 THEN 1 ELSE 0 END), 0) AS preserved_count
+                   FROM repo_doc_extractions"""
+            ).fetchone()
+            pending_eligible = int(
+                conn.execute(
+                    """SELECT COUNT(*)
+                       FROM sources s
+                       LEFT JOIN repo_doc_extractions rd ON rd.source_id = s.id
+                       WHERE s.source_type IN ('repository', 'document') AND rd.id IS NULL"""
+                ).fetchone()[0]
+            )
+            eligible_total = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM sources WHERE source_type IN ('repository', 'document')"
+                ).fetchone()[0]
+            )
+            _emit({
+                "ok": True,
+                "items": [_repo_doc_row_to_dict(r) for r in rows],
+                "total": len(rows),
+                "summary": {
+                    "total_rows": int(sum_row["total_rows"] or 0),
+                    "eligible_total": eligible_total,
+                    "pending_eligible": pending_eligible,
+                    "repo_count": int(sum_row["repo_count"] or 0),
+                    "doc_count": int(sum_row["doc_count"] or 0),
+                    "extracted_count": int(sum_row["extracted_count"] or 0),
+                    "partial_count": int(sum_row["partial_count"] or 0),
+                    "unavailable_count": int(sum_row["unavailable_count"] or 0),
+                    "failed_count": int(sum_row["failed_count"] or 0),
+                    "total_words": int(sum_row["total_words"] or 0),
+                    "total_files": int(sum_row["total_files"] or 0),
+                    "preserved_count": int(sum_row["preserved_count"] or 0),
+                },
+            })
+            return
+
+        if op == "get_repo_doc_extraction":
+            sid = int(payload["source_id"])
+            row = conn.execute(
+                """SELECT rd.*,
+                          s.platform, s.source_type, s.original_input, s.normalized_url,
+                          s.canonical_key, s.linked_shortcode,
+                          c.title AS capture_title, c.input_kind AS capture_input_kind,
+                          c.original_filename AS capture_original_filename
+                   FROM repo_doc_extractions rd
+                   JOIN sources s ON s.id = rd.source_id
+                   JOIN captures c ON c.id = rd.capture_id
+                   WHERE rd.source_id = ?""",
+                (sid,),
+            ).fetchone()
+            if not row:
+                _emit({"error": "Repository/document extraction record not found.", "code": "not_found"}, 4)
+                return
+            _emit({"ok": True, "item": _repo_doc_row_to_dict(row)})
+            return
+
+        # Stage 1H: Unified Content Understanding Lab operations
+        _cu_select = """SELECT s.id, s.capture_id, s.platform, s.source_type,
+                               s.original_input, s.normalized_url, s.linked_shortcode,
+                               c.title AS capture_title, c.notes AS capture_notes,
+                               c.original_filename AS capture_original_filename,
+                               sm.title AS meta_title, sm.description AS meta_description,
+                               sm.author AS meta_author, sm.site_name AS meta_site_name,
+                               ma.transcript AS ma_transcript,
+                               va.combined_ocr_text AS va_ocr_text, va.detected_urls_json AS va_urls_json,
+                               we.title AS we_title, we.excerpt AS we_excerpt, we.clean_text AS we_clean_text,
+                               we.structure_json AS we_structure_json, we.links_json AS we_links_json,
+                               rd.kind AS rd_kind, rd.title AS rd_title, rd.description AS rd_description,
+                               rd.clean_text AS rd_clean_text, rd.language AS rd_language,
+                               rd.repo_meta_json AS rd_repo_meta_json,
+                               rd.structure_json AS rd_structure_json, rd.links_json AS rd_links_json,
+                               i.author AS ig_author, i.caption AS ig_caption,
+                               i.transcript AS ig_transcript, i.ocr_text AS ig_ocr_text,
+                               cu.id AS prev_id, cu.status AS prev_status, cu.input_hash AS prev_input_hash,
+                               cu.summary_provider AS prev_summary_provider, cu.ner_provider AS prev_ner_provider,
+                               cu.headline AS prev_headline, cu.brief_summary AS prev_brief_summary,
+                               cu.detailed_summary AS prev_detailed_summary,
+                               cu.topics_json AS prev_topics_json, cu.keywords_json AS prev_keywords_json,
+                               cu.entities_json AS prev_entities_json, cu.insights_json AS prev_insights_json,
+                               cu.signals_json AS prev_signals_json, cu.provenance_json AS prev_provenance_json,
+                               cu.total_input_chars AS prev_total_input_chars,
+                               cu.total_input_words AS prev_total_input_words,
+                               cu.processing_ms AS prev_processing_ms,
+                               cu.analyzed_at AS prev_analyzed_at, cu.last_error AS prev_last_error
+                        FROM sources s
+                        JOIN captures c ON c.id = s.capture_id
+                        LEFT JOIN source_metadata sm ON sm.source_id = s.id
+                        LEFT JOIN media_analysis ma ON ma.source_id = s.id
+                        LEFT JOIN visual_analysis va ON va.source_id = s.id
+                        LEFT JOIN web_extractions we ON we.source_id = s.id
+                        LEFT JOIN repo_doc_extractions rd ON rd.source_id = s.id
+                        LEFT JOIN item i ON i.shortcode = s.linked_shortcode
+                        LEFT JOIN content_understanding cu ON cu.source_id = s.id"""
+
+        if op == "list_sources_for_understanding_lab":
+            mode = str(payload.get("mode") or "all").strip()
+            if mode == "pending":
+                rows = conn.execute(_cu_select + " WHERE cu.id IS NULL ORDER BY s.id ASC").fetchall()
+            else:
+                rows = conn.execute(_cu_select + " ORDER BY s.id ASC").fetchall()
+            _emit({"ok": True, "items": [_signal_bundle_dict(r) for r in rows]})
+            return
+
+        if op == "get_source_for_understanding_lab":
+            sid = int(payload["source_id"])
+            row = conn.execute(_cu_select + " WHERE s.id = ?", (sid,)).fetchone()
+            if not row:
+                _emit({"error": "Source record not found.", "code": "not_found"}, 4)
+                return
+            _emit({"ok": True, **_signal_bundle_dict(row)})
+            return
+
+        if op == "upsert_understanding":
+            source_id = int(payload["source_id"])
+            src = conn.execute("SELECT id, capture_id FROM sources WHERE id = ?", (source_id,)).fetchone()
+            if not src:
+                _emit({"error": "Source record not found.", "code": "not_found"}, 4)
+                return
+            status = str(payload.get("status") or "insufficient_content").strip()
+            if status not in _VALID_CU_STATUSES:
+                status = "insufficient_content"
+            now_s = int(time.time())
+            last_checked = int(payload.get("last_checked_at") or now_s)
+            analyzed_at = int(payload["analyzed_at"]) if payload.get("analyzed_at") is not None else None
+            topics_str = json.dumps(payload.get("topics_json") if isinstance(payload.get("topics_json"), list) else [])
+            keywords_str = json.dumps(payload.get("keywords_json") if isinstance(payload.get("keywords_json"), list) else [])
+            entities_str = json.dumps(payload.get("entities_json") if isinstance(payload.get("entities_json"), dict) else _DEFAULT_CU_ENTITIES)
+            insights_str = json.dumps(payload.get("insights_json") if isinstance(payload.get("insights_json"), dict) else _DEFAULT_CU_INSIGHTS)
+            signals_str = json.dumps(payload.get("signals_json") if isinstance(payload.get("signals_json"), list) else [])
+            prov_str = json.dumps(payload.get("provenance_json") if isinstance(payload.get("provenance_json"), dict) else {})
+
+            def _do_upsert_cu() -> None:
+                existing = conn.execute(
+                    "SELECT id, attempt_count FROM content_understanding WHERE source_id = ?",
+                    (source_id,),
+                ).fetchone()
+                if existing:
+                    conn.execute(
+                        """UPDATE content_understanding
+                           SET status = ?, input_hash = ?, summary_provider = ?, ner_provider = ?,
+                               headline = ?, brief_summary = ?, detailed_summary = ?,
+                               topics_json = ?, keywords_json = ?, entities_json = ?,
+                               insights_json = ?, signals_json = ?, provenance_json = ?,
+                               total_input_chars = ?, total_input_words = ?, processing_ms = ?,
+                               analyzed_at = ?, last_checked_at = ?, last_error = ?,
+                               preserved_previous = ?, attempt_count = ?
+                           WHERE source_id = ?""",
+                        (
+                            status, payload.get("input_hash"), payload.get("summary_provider"),
+                            payload.get("ner_provider"), payload.get("headline"),
+                            payload.get("brief_summary"), payload.get("detailed_summary"),
+                            topics_str, keywords_str, entities_str, insights_str, signals_str, prov_str,
+                            int(payload.get("total_input_chars") or 0),
+                            int(payload.get("total_input_words") or 0),
+                            int(payload.get("processing_ms") or 0),
+                            analyzed_at, last_checked, payload.get("last_error"),
+                            1 if payload.get("preserved_previous") else 0,
+                            int(existing["attempt_count"] or 1) + 1, source_id,
+                        ),
+                    )
+                else:
+                    conn.execute(
+                        """INSERT INTO content_understanding (
+                             source_id, capture_id, status, input_hash, summary_provider, ner_provider,
+                             headline, brief_summary, detailed_summary, topics_json, keywords_json,
+                             entities_json, insights_json, signals_json, provenance_json,
+                             total_input_chars, total_input_words, processing_ms, analyzed_at,
+                             last_checked_at, last_error, preserved_previous, attempt_count
+                           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
+                        (
+                            source_id, int(src["capture_id"]), status, payload.get("input_hash"),
+                            payload.get("summary_provider"), payload.get("ner_provider"),
+                            payload.get("headline"), payload.get("brief_summary"),
+                            payload.get("detailed_summary"), topics_str, keywords_str,
+                            entities_str, insights_str, signals_str, prov_str,
+                            int(payload.get("total_input_chars") or 0),
+                            int(payload.get("total_input_words") or 0),
+                            int(payload.get("processing_ms") or 0),
+                            analyzed_at, last_checked, payload.get("last_error"),
+                            1 if payload.get("preserved_previous") else 0,
+                        ),
+                    )
+                conn.commit()
+
+            _with_retry(_do_upsert_cu)
+            saved = conn.execute(
+                """SELECT cu.*,
+                          s.platform, s.source_type, s.original_input, s.normalized_url, s.linked_shortcode,
+                          c.title AS capture_title, c.original_filename AS capture_original_filename
+                   FROM content_understanding cu
+                   JOIN sources s ON s.id = cu.source_id
+                   JOIN captures c ON c.id = cu.capture_id
+                   WHERE cu.source_id = ?""",
+                (source_id,),
+            ).fetchone()
+            _emit({"ok": True, "item": _understanding_row_to_dict(saved)})
+            return
+
+        if op == "list_understandings":
+            status_f = str(payload.get("status") or "").strip()
+            topic_f = str(payload.get("topic") or "").strip().lower()
+            category_f = str(payload.get("category") or "").strip().lower()
+            q_f = str(payload.get("q") or "").strip().lower()
+            clauses = []
+            params = []
+            if status_f:
+                clauses.append("cu.status = ?")
+                params.append(status_f)
+            if q_f:
+                like = f"%{q_f}%"
+                clauses.append(
+                    "(LOWER(COALESCE(cu.headline, '')) LIKE ? OR LOWER(COALESCE(cu.brief_summary, '')) LIKE ? "
+                    "OR LOWER(COALESCE(cu.topics_json, '')) LIKE ? OR LOWER(COALESCE(cu.keywords_json, '')) LIKE ? "
+                    "OR LOWER(COALESCE(s.original_input, '')) LIKE ? OR LOWER(COALESCE(s.platform, '')) LIKE ?)"
+                )
+                params.extend([like, like, like, like, like, like])
+            where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+            rows = conn.execute(
+                f"""SELECT cu.*,
+                           s.platform, s.source_type, s.original_input, s.normalized_url, s.linked_shortcode,
+                           c.title AS capture_title, c.original_filename AS capture_original_filename
+                    FROM content_understanding cu
+                    JOIN sources s ON s.id = cu.source_id
+                    JOIN captures c ON c.id = cu.capture_id
+                    {where_sql}
+                    ORDER BY cu.last_checked_at DESC, cu.id DESC""",
+                tuple(params),
+            ).fetchall()
+            items = [_understanding_row_to_dict(r) for r in rows]
+            if topic_f:
+                items = [
+                    it for it in items
+                    if any(str(t.get("topic") or "").lower() == topic_f for t in it["topics"] if isinstance(t, dict))
+                ]
+            if category_f:
+                items = [
+                    it for it in items
+                    if str((it["insights"] or {}).get("content_category") or "").lower() == category_f
+                ]
+
+            # Summary & distinct topics across ALL rows
+            all_rows = conn.execute("SELECT status, topics_json, keywords_json, total_input_words, preserved_previous FROM content_understanding").fetchall()
+            topic_counts: dict[str, int] = {}
+            total_keywords = 0
+            total_words = 0
+            completed = partial = insuff = failed = preserved = 0
+            for ar in all_rows:
+                st = ar["status"]
+                if st == "completed":
+                    completed += 1
+                elif st == "partial":
+                    partial += 1
+                elif st == "insufficient_content":
+                    insuff += 1
+                elif st == "failed":
+                    failed += 1
+                if ar["preserved_previous"]:
+                    preserved += 1
+                total_words += int(ar["total_input_words"] or 0)
+                total_keywords += len(_parse_json_list(ar["keywords_json"]))
+                for t in _parse_json_list(ar["topics_json"]):
+                    if isinstance(t, dict) and t.get("topic"):
+                        tn = str(t["topic"])
+                        topic_counts[tn] = topic_counts.get(tn, 0) + 1
+            eligible_total = int(conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0])
+            pending_eligible = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM sources s LEFT JOIN content_understanding cu ON cu.source_id = s.id WHERE cu.id IS NULL"
+                ).fetchone()[0]
+            )
+            _emit({
+                "ok": True,
+                "items": items,
+                "total": len(items),
+                "summary": {
+                    "total_rows": len(all_rows),
+                    "eligible_total": eligible_total,
+                    "pending_eligible": pending_eligible,
+                    "completed_count": completed,
+                    "partial_count": partial,
+                    "insufficient_count": insuff,
+                    "failed_count": failed,
+                    "total_words": total_words,
+                    "total_keywords": total_keywords,
+                    "preserved_count": preserved,
+                    "topics": [
+                        {"name": k, "count": v}
+                        for k, v in sorted(topic_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+                    ],
+                },
+            })
+            return
+
+        if op == "get_understanding":
+            sid = int(payload["source_id"])
+            row = conn.execute(
+                """SELECT cu.*,
+                          s.platform, s.source_type, s.original_input, s.normalized_url, s.linked_shortcode,
+                          c.title AS capture_title, c.original_filename AS capture_original_filename
+                   FROM content_understanding cu
+                   JOIN sources s ON s.id = cu.source_id
+                   JOIN captures c ON c.id = cu.capture_id
+                   WHERE cu.source_id = ?""",
+                (sid,),
+            ).fetchone()
+            if not row:
+                _emit({"error": "Content understanding record not found.", "code": "not_found"}, 4)
+                return
+            _emit({"ok": True, "item": _understanding_row_to_dict(row)})
+            return
+
+        # ------------------------------------------------------------------
+        # Stage 1I: Unified Processing Pipeline persistence & recovery ops
+        # ------------------------------------------------------------------
+        if op == "find_idempotent_pipeline_run":
+            idem_key = (payload.get("idempotency_key") or "").strip() or None
+            capture_id = payload.get("capture_id")
+            row = None
+            if idem_key:
+                row = conn.execute(
+                    "SELECT id FROM pipeline_runs WHERE idempotency_key = ? ORDER BY id DESC LIMIT 1",
+                    (idem_key,),
+                ).fetchone()
+            elif capture_id is not None:
+                row = conn.execute(
+                    """SELECT id FROM pipeline_runs
+                       WHERE capture_id = ? AND status IN ('completed', 'partial')
+                       ORDER BY id DESC LIMIT 1""",
+                    (int(capture_id),),
+                ).fetchone()
+            if not row:
+                _emit({"ok": True, "found": False, "run": None})
+                return
+            _emit({"ok": True, "found": True, "run": _load_pipeline_run_full(conn, int(row["id"]))})
+            return
+
+        if op == "create_pipeline_run":
+            capture_id = int(payload["capture_id"])
+            cap = conn.execute("SELECT id FROM captures WHERE id = ?", (capture_id,)).fetchone()
+            if not cap:
+                _emit({"error": "Capture record not found.", "code": "not_found"}, 4)
+                return
+            now = int(time.time())
+            idem_key = (payload.get("idempotency_key") or "").strip()[:160] or None
+            trigger = str(payload.get("trigger") or "manual")[:32]
+            mode = "force" if payload.get("mode") == "force" else "normal"
+            retry_of = int(payload["retry_of_run_id"]) if payload.get("retry_of_run_id") else None
+            stage_defs = payload.get("stages") or []
+
+            def _create() -> int:
+                if idem_key:
+                    existing = conn.execute("SELECT id FROM pipeline_runs WHERE idempotency_key = ?", (idem_key,)).fetchone()
+                    if existing:
+                        return int(existing["id"])
+                cur = conn.execute(
+                    """INSERT INTO pipeline_runs (
+                         capture_id, source_id, idempotency_key, trigger, mode, status,
+                         current_stage, stages_total, attempt_count, retry_of_run_id,
+                         started_at, created_at, updated_at
+                       ) VALUES (?, ?, ?, ?, ?, 'running', 'capture', ?, 1, ?, ?, ?, ?)""",
+                    (
+                        capture_id,
+                        int(payload["source_id"]) if payload.get("source_id") else None,
+                        idem_key,
+                        trigger,
+                        mode,
+                        len(stage_defs) or 8,
+                        retry_of,
+                        now,
+                        now,
+                        now,
+                    ),
+                )
+                run_id = int(cur.lastrowid)
+                for sd in stage_defs:
+                    sname = str(sd.get("stage") or "")
+                    if sname not in _PIPELINE_STAGE_ORDER:
+                        continue
+                    conn.execute(
+                        """INSERT OR IGNORE INTO pipeline_stage_runs (
+                             run_id, capture_id, source_id, stage, depends_on_json, status,
+                             attempt_count, max_retries, is_applicable, updated_at
+                           ) VALUES (?, ?, ?, ?, ?, 'pending', 0, ?, 1, ?)""",
+                        (
+                            run_id,
+                            capture_id,
+                            int(payload["source_id"]) if payload.get("source_id") else None,
+                            sname,
+                            json.dumps(sd.get("depends_on") or [], ensure_ascii=False),
+                            int(sd.get("max_retries") or 2),
+                            now,
+                        ),
+                    )
+                return run_id
+
+            run_id = _with_retry(_create)
+            _emit({"ok": True, "run": _load_pipeline_run_full(conn, run_id)})
+            return
+
+        if op == "update_pipeline_run":
+            run_id = int(payload["run_id"])
+            row = conn.execute("SELECT id FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
+            if not row:
+                _emit({"error": "Pipeline run not found.", "code": "not_found"}, 4)
+                return
+            status = payload.get("status")
+            if status is not None and status not in _VALID_PIPELINE_RUN_STATUSES:
+                _emit({"error": f"Invalid run status: {status}", "code": "invalid_input"}, 2)
+                return
+            now = int(time.time())
+            def _upd_run() -> None:
+                fields: list[str] = ["updated_at = ?"]
+                params: list[Any] = [now]
+                for col in (
+                    "source_id", "status", "current_stage", "stages_completed",
+                    "stages_skipped", "stages_failed", "duration_ms", "last_error", "finished_at",
+                ):
+                    if col in payload:
+                        fields.append(f"{col} = ?")
+                        params.append(payload[col])
+                if payload.get("increment_attempt"):
+                    fields.append("attempt_count = attempt_count + 1")
+                params.append(run_id)
+                conn.execute(f"UPDATE pipeline_runs SET {', '.join(fields)} WHERE id = ?", params)
+
+            _with_retry(_upd_run)
+            _emit({"ok": True, "run": _load_pipeline_run_full(conn, run_id)})
+            return
+
+        if op == "upsert_pipeline_stage":
+            run_id = int(payload["run_id"])
+            stage = str(payload["stage"])
+            if stage not in _PIPELINE_STAGE_ORDER:
+                _emit({"error": f"Invalid stage: {stage}", "code": "invalid_input"}, 2)
+                return
+            status = str(payload.get("status") or "pending")
+            if status not in _VALID_PIPELINE_STAGE_STATUSES:
+                _emit({"error": f"Invalid stage status: {status}", "code": "invalid_input"}, 2)
+                return
+            now = int(time.time())
+            def _up_stage() -> None:
+                existing = conn.execute(
+                    "SELECT id FROM pipeline_stage_runs WHERE run_id = ? AND stage = ?",
+                    (run_id, stage),
+                ).fetchone()
+                if existing:
+                    fields: list[str] = ["status = ?", "updated_at = ?"]
+                    params: list[Any] = [status, now]
+                    for col, src_key in (
+                        ("source_id", "source_id"),
+                        ("is_applicable", "is_applicable"),
+                        ("input_hash", "input_hash"),
+                        ("output_summary", "output_summary"),
+                        ("error_message", "error_message"),
+                        ("duration_ms", "duration_ms"),
+                        ("started_at", "started_at"),
+                        ("finished_at", "finished_at"),
+                    ):
+                        if src_key in payload:
+                            val = payload[src_key]
+                            if col == "is_applicable":
+                                val = 1 if val else 0
+                            fields.append(f"{col} = ?")
+                            params.append(val)
+                    if payload.get("increment_attempt"):
+                        fields.append("attempt_count = attempt_count + 1")
+                    params.append(int(existing["id"]))
+                    conn.execute(f"UPDATE pipeline_stage_runs SET {', '.join(fields)} WHERE id = ?", params)
+                else:
+                    conn.execute(
+                        """INSERT INTO pipeline_stage_runs (
+                             run_id, capture_id, source_id, stage, depends_on_json, status,
+                             attempt_count, max_retries, is_applicable, input_hash,
+                             output_summary, error_message, duration_ms, started_at, finished_at, updated_at
+                           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (
+                            run_id,
+                            int(payload["capture_id"]),
+                            payload.get("source_id"),
+                            stage,
+                            json.dumps(payload.get("depends_on") or [], ensure_ascii=False),
+                            status,
+                            1 if payload.get("increment_attempt") else int(payload.get("attempt_count") or 0),
+                            int(payload.get("max_retries") or 2),
+                            1 if payload.get("is_applicable", True) else 0,
+                            payload.get("input_hash"),
+                            payload.get("output_summary"),
+                            payload.get("error_message"),
+                            int(payload.get("duration_ms") or 0),
+                            payload.get("started_at"),
+                            payload.get("finished_at"),
+                            now,
+                        ),
+                    )
+            _with_retry(_up_stage)
+            _emit({"ok": True})
+            return
+
+        if op == "append_pipeline_event":
+            run_id = int(payload["run_id"])
+            now = int(time.time())
+            level = str(payload.get("level") or "info")
+            if level not in ("info", "warn", "error"):
+                level = "info"
+            def _ev() -> None:
+                conn.execute(
+                    """INSERT INTO pipeline_events (run_id, stage, level, event_type, message, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?)""",
+                    (
+                        run_id,
+                        payload.get("stage"),
+                        level,
+                        str(payload.get("event_type") or "stage_event")[:64],
+                        str(payload.get("message") or "")[:600],
+                        now,
+                    ),
+                )
+            _with_retry(_ev)
+            _emit({"ok": True})
+            return
+
+        if op == "get_pipeline_run":
+            run_id = int(payload["run_id"])
+            full = _load_pipeline_run_full(conn, run_id)
+            if not full:
+                _emit({"error": "Pipeline run not found.", "code": "not_found"}, 4)
+                return
+            _emit({"ok": True, "run": full})
+            return
+
+        if op == "recover_stale_pipeline_runs":
+            now = int(time.time())
+            recovered_ids: list[int] = []
+            def _recover() -> None:
+                stale = conn.execute(
+                    "SELECT id, current_stage FROM pipeline_runs WHERE status IN ('running', 'queued')"
+                ).fetchall()
+                for sr in stale:
+                    rid = int(sr["id"])
+                    recovered_ids.append(rid)
+                    conn.execute(
+                        """UPDATE pipeline_stage_runs
+                           SET status = 'failed',
+                               error_message = COALESCE(error_message, 'Interrupted before completion; recovered on startup/check.'),
+                               finished_at = ?,
+                               updated_at = ?
+                           WHERE run_id = ? AND status = 'running'""",
+                        (now, now, rid),
+                    )
+                    conn.execute(
+                        """UPDATE pipeline_runs
+                           SET status = 'failed',
+                               last_error = 'Recovered interrupted run; ready to retry safely.',
+                               finished_at = ?,
+                               updated_at = ?
+                           WHERE id = ?""",
+                        (now, now, rid),
+                    )
+                    conn.execute(
+                        """INSERT INTO pipeline_events (run_id, stage, level, event_type, message, created_at)
+                           VALUES (?, ?, 'warn', 'recovered_from_interrupt', ?, ?)""",
+                        (
+                            rid,
+                            sr["current_stage"],
+                            "Run was interrupted while active and safely transitioned to failed so it can be retried.",
+                            now,
+                        ),
+                    )
+            _with_retry(_recover)
+            _emit({"ok": True, "recovered_count": len(recovered_ids), "recovered_run_ids": recovered_ids})
+            return
+
+        if op == "list_pipeline_runs":
+            status_f = (payload.get("status") or "").strip()
+            q = (payload.get("q") or "").strip().lower()
+            rows = conn.execute(
+                """SELECT r.*, c.title AS capture_title, c.original_url AS capture_original_url,
+                          c.original_filename AS capture_original_filename, c.input_kind AS capture_input_kind,
+                          c.linked_shortcode AS linked_shortcode,
+                          s.platform AS platform, s.source_type AS source_type
+                   FROM pipeline_runs r
+                   LEFT JOIN captures c ON c.id = r.capture_id
+                   LEFT JOIN sources s ON s.id = r.source_id
+                   ORDER BY r.id DESC
+                   LIMIT 200"""
+            ).fetchall()
+
+            runs_out: list[dict[str, Any]] = []
+            for r in rows:
+                if status_f and r["status"] != status_f:
+                    continue
+                if q:
+                    blob = " ".join([
+                        str(r["id"]),
+                        str(r["capture_id"]),
+                        r["capture_title"] or "",
+                        r["capture_original_url"] or "",
+                        r["capture_original_filename"] or "",
+                        r["platform"] or "",
+                        r["source_type"] or "",
+                        r["last_error"] or "",
+                        r["idempotency_key"] or "",
+                    ]).lower()
+                    if q not in blob:
+                        continue
+                d = _pipeline_run_row_to_dict(r)
+                d["stages"] = [
+                    _pipeline_stage_row_to_dict(sr)
+                    for sr in conn.execute(
+                        "SELECT * FROM pipeline_stage_runs WHERE run_id = ? ORDER BY id ASC",
+                        (int(r["id"]),),
+                    ).fetchall()
+                ]
+                runs_out.append(d)
+
+            cap_rows = conn.execute(
+                """SELECT c.id AS capture_id, c.input_kind, c.title, c.original_url, c.original_filename,
+                          c.linked_shortcode, c.status AS capture_status,
+                          s.id AS source_id, s.platform, s.source_type,
+                          m.status AS metadata_status,
+                          ma.status AS media_status,
+                          va.status AS visual_status,
+                          we.status AS web_status,
+                          rd.status AS repo_doc_status,
+                          cu.status AS understanding_status
+                   FROM captures c
+                   LEFT JOIN sources s ON s.capture_id = c.id
+                   LEFT JOIN source_metadata m ON m.source_id = s.id
+                   LEFT JOIN media_analysis ma ON ma.source_id = s.id
+                   LEFT JOIN visual_analysis va ON va.source_id = s.id
+                   LEFT JOIN web_extractions we ON we.source_id = s.id
+                   LEFT JOIN repo_doc_extractions rd ON rd.source_id = s.id
+                   LEFT JOIN content_understanding cu ON cu.source_id = s.id
+                   ORDER BY c.id ASC"""
+            ).fetchall()
+
+            captures_matrix: list[dict[str, Any]] = []
+            covered_count = 0
+            pending_captures = 0
+            for cr in cap_rows:
+                cid = int(cr["capture_id"])
+                latest_run = conn.execute(
+                    "SELECT id, status, duration_ms, finished_at, updated_at, attempt_count FROM pipeline_runs WHERE capture_id = ? ORDER BY id DESC LIMIT 1",
+                    (cid,),
+                ).fetchone()
+                if latest_run:
+                    covered_count += 1
+                    if latest_run["status"] in ("failed", "blocked", "queued"):
+                        pending_captures += 1
+                else:
+                    pending_captures += 1
+                captures_matrix.append({
+                    "capture_id": cid,
+                    "input_kind": cr["input_kind"],
+                    "title": cr["title"] or cr["original_filename"] or cr["original_url"] or f"Capture #{cid}",
+                    "original_url": cr["original_url"],
+                    "original_filename": cr["original_filename"],
+                    "linked_shortcode": cr["linked_shortcode"],
+                    "source_id": int(cr["source_id"]) if cr["source_id"] is not None else None,
+                    "platform": cr["platform"],
+                    "source_type": cr["source_type"],
+                    "stage_states": {
+                        "capture": "completed",
+                        "classify": "completed" if cr["source_id"] is not None else "pending",
+                        "metadata": cr["metadata_status"] or "pending",
+                        "media": cr["media_status"] or "pending",
+                        "visual": cr["visual_status"] or "pending",
+                        "web": cr["web_status"] or "pending",
+                        "repo_doc": cr["repo_doc_status"] or "pending",
+                        "understanding": cr["understanding_status"] or "pending",
+                    },
+                    "latest_run_id": int(latest_run["id"]) if latest_run else None,
+                    "latest_run_status": latest_run["status"] if latest_run else "never_run",
+                    "latest_run_duration_ms": int(latest_run["duration_ms"] or 0) if latest_run else 0,
+                    "latest_run_at": int(latest_run["finished_at"] or latest_run["updated_at"]) if latest_run else None,
+                })
+
+            total_runs = int(conn.execute("SELECT COUNT(*) FROM pipeline_runs").fetchone()[0])
+            status_counts = dict(
+                conn.execute("SELECT status, COUNT(*) FROM pipeline_runs GROUP BY status").fetchall()
+            )
+            cached_or_skipped_stages = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM pipeline_stage_runs WHERE status IN ('cached', 'skipped')"
+                ).fetchone()[0]
+            )
+            retried_stages = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM pipeline_stage_runs WHERE attempt_count > 1"
+                ).fetchone()[0]
+            )
+            recovered_events = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM pipeline_events WHERE event_type = 'recovered_from_interrupt'"
+                ).fetchone()[0]
+            )
+
+            _emit({
+                "ok": True,
+                "runs": runs_out,
+                "total": len(runs_out),
+                "captures": captures_matrix,
+                "summary": {
+                    "total_runs": total_runs,
+                    "captures_total": len(cap_rows),
+                    "captures_covered": covered_count,
+                    "captures_pending": pending_captures,
+                    "completed_runs": int(status_counts.get("completed", 0)),
+                    "partial_runs": int(status_counts.get("partial", 0)),
+                    "failed_runs": int(status_counts.get("failed", 0)),
+                    "blocked_runs": int(status_counts.get("blocked", 0)),
+                    "running_runs": int(status_counts.get("running", 0)) + int(status_counts.get("queued", 0)),
+                    "cached_or_skipped_stages": cached_or_skipped_stages,
+                    "retried_stages": retried_stages,
+                    "recovered_events": recovered_events,
+                },
+            })
+            return
+
+        # Stage 2A: Explicit Resource Discovery ops
+        _ed_select = """SELECT s.id AS source_id, s.capture_id, s.platform, s.source_type,
+                               s.original_input, s.normalized_url, s.linked_shortcode,
+                               c.title AS capture_title, c.notes AS capture_notes,
+                               c.original_filename AS capture_original_filename,
+                               sm.title AS meta_title, sm.description AS meta_description,
+                               sm.author AS meta_author, sm.author_url AS meta_author_url,
+                               sm.site_name AS meta_site_name, sm.canonical_url AS meta_canonical_url,
+                               ma.transcript AS ma_transcript, ma.segments_json AS ma_segments_json,
+                               va.combined_ocr_text AS va_ocr_text, va.detected_urls_json AS va_urls_json,
+                               va.frames_json AS va_frames_json,
+                               we.title AS web_title, we.author AS web_author,
+                               we.excerpt AS web_excerpt, we.clean_text AS web_clean_text,
+                               we.links_json AS web_links_json, we.media_refs_json AS web_media_refs_json,
+                               we.social_meta_json AS web_social_meta_json,
+                               rd.kind AS rd_kind, rd.title AS rd_title, rd.description AS rd_description,
+                               rd.owner_or_author AS rd_owner_or_author, rd.canonical_url AS rd_canonical_url,
+                               rd.clean_text AS rd_clean_text, rd.language AS rd_language,
+                               rd.repo_meta_json AS rd_repo_meta_json, rd.links_json AS rd_links_json,
+                               i.author AS ig_author, i.author_name AS ig_author_name,
+                               i.caption AS ig_caption, i.transcript AS ig_transcript,
+                               i.transcript_segments AS ig_segments_json,
+                               i.ocr_text AS ig_ocr_text, i.ocr_observations AS ig_ocr_observations,
+                               cu.insights_json AS cu_insights_json,
+                               edr.id AS edr_id, edr.status AS edr_status,
+                               edr.input_hash AS edr_input_hash,
+                               edr.resource_count AS edr_resource_count,
+                               edr.discovered_at AS edr_discovered_at
+                        FROM sources s
+                        JOIN captures c ON c.id = s.capture_id
+                        LEFT JOIN source_metadata sm ON sm.source_id = s.id
+                        LEFT JOIN media_analysis ma ON ma.source_id = s.id
+                        LEFT JOIN visual_analysis va ON va.source_id = s.id
+                        LEFT JOIN web_extractions we ON we.source_id = s.id
+                        LEFT JOIN repo_doc_extractions rd ON rd.source_id = s.id
+                        LEFT JOIN item i ON i.shortcode = s.linked_shortcode
+                        LEFT JOIN content_understanding cu ON cu.source_id = s.id
+                        LEFT JOIN explicit_discovery_runs edr ON edr.source_id = s.id"""
+
+        if op == "list_sources_for_explicit_discovery":
+            mode = str(payload.get("mode") or "all").strip()
+            if mode == "pending":
+                rows = conn.execute(_ed_select + " WHERE edr.id IS NULL ORDER BY s.id ASC").fetchall()
+            else:
+                rows = conn.execute(_ed_select + " ORDER BY s.id ASC").fetchall()
+            _emit({"ok": True, "items": [_explicit_signal_bundle_dict(r) for r in rows]})
+            return
+
+        if op == "get_source_for_explicit_discovery":
+            sid = int(payload["source_id"])
+            row = conn.execute(_ed_select + " WHERE s.id = ?", (sid,)).fetchone()
+            if not row:
+                _emit({"error": "Source record not found.", "code": "not_found"}, 4)
+                return
+            _emit({"ok": True, **_explicit_signal_bundle_dict(row)})
+            return
+
+        if op == "upsert_explicit_discovery":
+            source_id = int(payload["source_id"])
+            src = conn.execute("SELECT id, capture_id FROM sources WHERE id = ?", (source_id,)).fetchone()
+            if not src:
+                _emit({"error": "Source record not found.", "code": "not_found"}, 4)
+                return
+            capture_id = int(src["capture_id"])
+            status = str(payload.get("status") or "no_resources").strip()
+            if status not in _VALID_EXPLICIT_STATUSES:
+                status = "no_resources"
+            now_s = int(time.time())
+            discovered_at = int(payload["discovered_at"]) if payload.get("discovered_at") is not None else now_s
+            last_checked = int(payload.get("last_checked_at") or now_s)
+            resources = payload.get("resources") if isinstance(payload.get("resources"), list) else []
+            signal_counts = payload.get("signal_counts") if isinstance(payload.get("signal_counts"), dict) else {}
+            type_counts = payload.get("type_counts") if isinstance(payload.get("type_counts"), dict) else {}
+            warnings = payload.get("warnings") if isinstance(payload.get("warnings"), list) else []
+
+            def _do_upsert_ed() -> None:
+                existing = conn.execute(
+                    "SELECT id, attempt_count FROM explicit_discovery_runs WHERE source_id = ?",
+                    (source_id,),
+                ).fetchone()
+                if existing:
+                    conn.execute(
+                        """UPDATE explicit_discovery_runs
+                           SET status = ?, input_hash = ?, ner_used = ?, ner_model = ?,
+                               resource_count = ?, occurrence_count = ?, tracking_stripped_count = ?,
+                               signal_counts_json = ?, type_counts_json = ?, warnings_json = ?,
+                               processing_ms = ?, discovered_at = ?, last_checked_at = ?,
+                               last_error = ?, preserved_previous = ?, attempt_count = ?
+                           WHERE source_id = ?""",
+                        (
+                            status,
+                            payload.get("input_hash"),
+                            1 if payload.get("ner_used") else 0,
+                            payload.get("ner_model"),
+                            int(payload.get("resource_count") or len(resources)),
+                            int(payload.get("occurrence_count") or 0),
+                            int(payload.get("tracking_stripped_count") or 0),
+                            json.dumps(signal_counts),
+                            json.dumps(type_counts),
+                            json.dumps(warnings),
+                            int(payload.get("processing_ms") or 0),
+                            discovered_at,
+                            last_checked,
+                            payload.get("last_error"),
+                            1 if payload.get("preserved_previous") else 0,
+                            int(existing["attempt_count"] or 1) + 1,
+                            source_id,
+                        ),
+                    )
+                else:
+                    conn.execute(
+                        """INSERT INTO explicit_discovery_runs (
+                               source_id, capture_id, status, input_hash, ner_used, ner_model,
+                               resource_count, occurrence_count, tracking_stripped_count,
+                               signal_counts_json, type_counts_json, warnings_json,
+                               processing_ms, discovered_at, last_checked_at,
+                               last_error, preserved_previous, attempt_count
+                           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
+                        (
+                            source_id,
+                            capture_id,
+                            status,
+                            payload.get("input_hash"),
+                            1 if payload.get("ner_used") else 0,
+                            payload.get("ner_model"),
+                            int(payload.get("resource_count") or len(resources)),
+                            int(payload.get("occurrence_count") or 0),
+                            int(payload.get("tracking_stripped_count") or 0),
+                            json.dumps(signal_counts),
+                            json.dumps(type_counts),
+                            json.dumps(warnings),
+                            int(payload.get("processing_ms") or 0),
+                            discovered_at,
+                            last_checked,
+                            payload.get("last_error"),
+                            1 if payload.get("preserved_previous") else 0,
+                        ),
+                    )
+
+                if not payload.get("preserved_previous"):
+                    conn.execute("DELETE FROM explicit_resources WHERE source_id = ?", (source_id,))
+                    for r in resources:
+                        if not isinstance(r, dict) or not r.get("canonical_key"):
+                            continue
+                        conn.execute(
+                            """INSERT INTO explicit_resources (
+                                   source_id, capture_id, canonical_key, resource_type, display_name,
+                                   canonical_url, domain, identifier, extraction_method, confidence,
+                                   primary_signal, signals_json, occurrence_count,
+                                   tracking_params_removed, status, occurrences_json,
+                                   created_at, updated_at
+                               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                            (
+                                source_id,
+                                capture_id,
+                                str(r.get("canonical_key"))[:180],
+                                str(r.get("resource_type") or "website")[:40],
+                                str(r.get("display_name") or "")[:140],
+                                r.get("canonical_url"),
+                                r.get("domain"),
+                                r.get("identifier"),
+                                str(r.get("extraction_method") or "deterministic")[:60],
+                                float(r.get("confidence") or 0.9),
+                                str(r.get("primary_signal") or "capture")[:40],
+                                json.dumps(r.get("signals") if isinstance(r.get("signals"), list) else []),
+                                int(r.get("occurrence_count") or 1),
+                                int(r.get("tracking_params_removed") or 0),
+                                str(r.get("status") or "discovered")[:32],
+                                json.dumps(r.get("occurrences") if isinstance(r.get("occurrences"), list) else []),
+                                now_s,
+                                now_s,
+                            ),
+                        )
+
+            _with_retry(_do_upsert_ed)
+            run_row = conn.execute(
+                """SELECT edr.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                          s.linked_shortcode, c.title AS capture_title,
+                          c.original_filename AS capture_original_filename
+                   FROM explicit_discovery_runs edr
+                   JOIN sources s ON s.id = edr.source_id
+                   JOIN captures c ON c.id = edr.capture_id
+                   WHERE edr.source_id = ?""",
+                (source_id,),
+            ).fetchone()
+            res_rows = conn.execute(
+                "SELECT * FROM explicit_resources WHERE source_id = ? ORDER BY confidence DESC, occurrence_count DESC, display_name ASC",
+                (source_id,),
+            ).fetchall()
+            item_out = _explicit_run_row_to_dict(run_row) if run_row else {}
+            item_out["resources"] = [_explicit_resource_row_to_dict(rr) for rr in res_rows]
+            _emit({"ok": True, "item": item_out})
+            return
+
+        if op == "list_explicit_discoveries":
+            status_f = (payload.get("status") or "").strip()
+            rtype_f = (payload.get("resource_type") or "").strip()
+            signal_f = (payload.get("signal") or "").strip()
+            q = (payload.get("q") or "").strip().lower()
+
+            rows = conn.execute(
+                """SELECT edr.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                          s.linked_shortcode, c.title AS capture_title,
+                          c.original_filename AS capture_original_filename
+                   FROM explicit_discovery_runs edr
+                   JOIN sources s ON s.id = edr.source_id
+                   JOIN captures c ON c.id = edr.capture_id
+                   ORDER BY edr.source_id ASC"""
+            ).fetchall()
+
+            items_out: list[dict[str, Any]] = []
+            for r in rows:
+                sid = int(r["source_id"])
+                if status_f and r["status"] != status_f:
+                    continue
+                res_rows = conn.execute(
+                    "SELECT * FROM explicit_resources WHERE source_id = ? ORDER BY confidence DESC, occurrence_count DESC, display_name ASC",
+                    (sid,),
+                ).fetchall()
+                if rtype_f and not any(rr["resource_type"] == rtype_f for rr in res_rows):
+                    continue
+                if signal_f:
+                    has_sig = any(signal_f in _safe_json_loads(rr["signals_json"], []) for rr in res_rows)
+                    if not has_sig:
+                        continue
+                if q:
+                    blob = " ".join([
+                        r["capture_title"] or "",
+                        r["original_input"] or "",
+                        r["platform"] or "",
+                        r["source_type"] or "",
+                        " ".join(rr["display_name"] for rr in res_rows),
+                        " ".join(rr["domain"] or "" for rr in res_rows),
+                    ]).lower()
+                    if q not in blob:
+                        continue
+                d = _explicit_run_row_to_dict(r)
+                d["resources"] = [_explicit_resource_row_to_dict(rr) for rr in res_rows]
+                items_out.append(d)
+
+            total_sources = int(conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0])
+            total_runs = int(conn.execute("SELECT COUNT(*) FROM explicit_discovery_runs").fetchone()[0])
+            status_counts = dict(
+                conn.execute("SELECT status, COUNT(*) FROM explicit_discovery_runs GROUP BY status").fetchall()
+            )
+            total_resources = int(conn.execute("SELECT COUNT(*) FROM explicit_resources").fetchone()[0])
+            unique_canonical = int(conn.execute("SELECT COUNT(DISTINCT canonical_key) FROM explicit_resources").fetchone()[0])
+            shared_canonical = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM (SELECT canonical_key FROM explicit_resources GROUP BY canonical_key HAVING COUNT(DISTINCT source_id) > 1)"
+                ).fetchone()[0]
+            )
+            total_occurrences = int(
+                conn.execute("SELECT COALESCE(SUM(occurrence_count), 0) FROM explicit_resources").fetchone()[0]
+            )
+            total_tracking_stripped = int(
+                conn.execute("SELECT COALESCE(SUM(tracking_params_removed), 0) FROM explicit_resources").fetchone()[0]
+            )
+            type_rows = conn.execute(
+                "SELECT resource_type, COUNT(*) AS c FROM explicit_resources GROUP BY resource_type ORDER BY c DESC, resource_type ASC"
+            ).fetchall()
+            sig_rows = conn.execute("SELECT signals_json FROM explicit_resources").fetchall()
+            sig_counter: dict[str, int] = {}
+            for sr in sig_rows:
+                for sn in _safe_json_loads(sr["signals_json"], []):
+                    sig_counter[str(sn)] = sig_counter.get(str(sn), 0) + 1
+            shared_rows = conn.execute(
+                """SELECT canonical_key, MAX(display_name) AS display_name, MAX(resource_type) AS resource_type,
+                          MAX(canonical_url) AS canonical_url, COUNT(DISTINCT source_id) AS source_count,
+                          SUM(occurrence_count) AS total_occurrences
+                   FROM explicit_resources
+                   GROUP BY canonical_key
+                   HAVING COUNT(DISTINCT source_id) > 1
+                   ORDER BY source_count DESC, total_occurrences DESC, display_name ASC
+                   LIMIT 20"""
+            ).fetchall()
+
+            _emit({
+                "ok": True,
+                "items": items_out,
+                "total": len(items_out),
+                "summary": {
+                    "sources_total": total_sources,
+                    "sources_discovered": total_runs,
+                    "sources_pending": max(0, total_sources - total_runs),
+                    "completed_count": int(status_counts.get("completed", 0)),
+                    "partial_count": int(status_counts.get("partial", 0)),
+                    "no_resources_count": int(status_counts.get("no_resources", 0)),
+                    "failed_count": int(status_counts.get("failed", 0)),
+                    "total_resources": total_resources,
+                    "unique_canonical": unique_canonical,
+                    "shared_across_sources": shared_canonical,
+                    "total_occurrences": total_occurrences,
+                    "total_tracking_stripped": total_tracking_stripped,
+                    "by_type": [{"name": r["resource_type"], "count": int(r["c"])} for r in type_rows],
+                    "by_signal": [
+                        {"name": k, "count": v}
+                        for k, v in sorted(sig_counter.items(), key=lambda kv: (-kv[1], kv[0]))
+                    ],
+                    "top_shared": [
+                        {
+                            "canonical_key": r["canonical_key"],
+                            "display_name": r["display_name"],
+                            "resource_type": r["resource_type"],
+                            "canonical_url": r["canonical_url"],
+                            "source_count": int(r["source_count"]),
+                            "total_occurrences": int(r["total_occurrences"]),
+                        }
+                        for r in shared_rows
+                    ],
+                },
+            })
+            return
+
+        if op == "get_explicit_discovery":
+            sid = int(payload["source_id"])
+            row = conn.execute(
+                """SELECT edr.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                          s.linked_shortcode, c.title AS capture_title,
+                          c.original_filename AS capture_original_filename
+                   FROM explicit_discovery_runs edr
+                   JOIN sources s ON s.id = edr.source_id
+                   JOIN captures c ON c.id = edr.capture_id
+                   WHERE edr.source_id = ?""",
+                (sid,),
+            ).fetchone()
+            if not row:
+                _emit({"error": "Explicit discovery record not found.", "code": "not_found"}, 4)
+                return
+            res_rows = conn.execute(
+                "SELECT * FROM explicit_resources WHERE source_id = ? ORDER BY confidence DESC, occurrence_count DESC, display_name ASC",
+                (sid,),
+            ).fetchall()
+            out = _explicit_run_row_to_dict(row)
+            out["resources"] = [_explicit_resource_row_to_dict(rr) for rr in res_rows]
+            _emit({"ok": True, "item": out})
+            return
+
+        if op == "list_explicit_resources_flat":
+            rtype_f = (payload.get("resource_type") or "").strip()
+            signal_f = (payload.get("signal") or "").strip()
+            method_f = (payload.get("method") or "").strip()
+            source_id_f = payload.get("source_id")
+            shared_only = bool(payload.get("shared_only"))
+            q = (payload.get("q") or "").strip().lower()
+
+            src_counts = dict(
+                conn.execute("SELECT canonical_key, COUNT(DISTINCT source_id) FROM explicit_resources GROUP BY canonical_key").fetchall()
+            )
+            rows = conn.execute(
+                """SELECT er.*, s.platform, s.source_type, s.linked_shortcode, c.title AS capture_title
+                   FROM explicit_resources er
+                   JOIN sources s ON s.id = er.source_id
+                   JOIN captures c ON c.id = er.capture_id
+                   ORDER BY er.confidence DESC, er.occurrence_count DESC, er.display_name ASC
+                   LIMIT 500"""
+            ).fetchall()
+            out_rows: list[dict[str, Any]] = []
+            for rr in rows:
+                sc_count = int(src_counts.get(rr["canonical_key"], 1))
+                if shared_only and sc_count < 2:
+                    continue
+                if source_id_f is not None and int(rr["source_id"]) != int(source_id_f):
+                    continue
+                if rtype_f and rr["resource_type"] != rtype_f:
+                    continue
+                if method_f and rr["extraction_method"] != method_f:
+                    continue
+                if signal_f and signal_f not in _safe_json_loads(rr["signals_json"], []):
+                    continue
+                if q:
+                    blob = " ".join([
+                        rr["display_name"] or "",
+                        rr["canonical_key"] or "",
+                        rr["canonical_url"] or "",
+                        rr["domain"] or "",
+                        rr["identifier"] or "",
+                        rr["extraction_method"] or "",
+                        rr["capture_title"] or "",
+                    ]).lower()
+                    if q not in blob:
+                        continue
+                d = _explicit_resource_row_to_dict(rr)
+                d["cross_source_count"] = sc_count
+                out_rows.append(d)
+            _emit({"ok": True, "resources": out_rows, "total": len(out_rows)})
+            return
+
+        # Stage 2B: Entity Recognition, Normalization & Deduplication ops
+        _er_select = """SELECT s.id AS source_id, s.capture_id, s.platform, s.source_type,
+                               s.original_input, s.normalized_url, s.linked_shortcode,
+                               c.title AS capture_title, c.notes AS capture_notes,
+                               c.original_filename AS capture_original_filename,
+                               sm.title AS meta_title, sm.description AS meta_description,
+                               sm.author AS meta_author, sm.author_url AS meta_author_url,
+                               sm.site_name AS meta_site_name,
+                               ma.transcript AS ma_transcript, ma.segments_json AS ma_segments_json,
+                               va.combined_ocr_text AS va_ocr_text, va.frames_json AS va_frames_json,
+                               we.title AS web_title, we.author AS web_author,
+                               we.clean_text AS web_clean_text, we.social_meta_json AS web_social_meta_json,
+                               rd.kind AS rd_kind, rd.title AS rd_title, rd.description AS rd_description,
+                               rd.owner_or_author AS rd_owner_or_author, rd.clean_text AS rd_clean_text,
+                               rd.license AS rd_license, rd.language AS rd_language,
+                               rd.repo_meta_json AS rd_repo_meta_json,
+                               i.author AS ig_author, i.author_name AS ig_author_name,
+                               i.caption AS ig_caption, i.transcript AS ig_transcript,
+                               i.transcript_segments AS ig_segments_json,
+                               i.ocr_text AS ig_ocr_text, i.ocr_observations AS ig_ocr_observations,
+                               cu.entities_json AS cu_entities_json,
+                               err.id AS err_id, err.status AS err_status,
+                               err.input_hash AS err_input_hash,
+                               err.entity_count AS err_entity_count,
+                               err.recognized_at AS err_recognized_at
+                        FROM sources s
+                        JOIN captures c ON c.id = s.capture_id
+                        LEFT JOIN source_metadata sm ON sm.source_id = s.id
+                        LEFT JOIN media_analysis ma ON ma.source_id = s.id
+                        LEFT JOIN visual_analysis va ON va.source_id = s.id
+                        LEFT JOIN web_extractions we ON we.source_id = s.id
+                        LEFT JOIN repo_doc_extractions rd ON rd.source_id = s.id
+                        LEFT JOIN item i ON i.shortcode = s.linked_shortcode
+                        LEFT JOIN content_understanding cu ON cu.source_id = s.id
+                        LEFT JOIN entity_recognition_runs err ON err.source_id = s.id"""
+
+        def _load_explicit_resources_by_source(sid_filter: int | None = None) -> dict[int, list[dict[str, Any]]]:
+            if sid_filter is not None:
+                er_rows = conn.execute(
+                    """SELECT source_id, canonical_key, resource_type, display_name,
+                              canonical_url, domain, identifier, confidence
+                       FROM explicit_resources WHERE source_id = ?""",
+                    (sid_filter,),
+                ).fetchall()
+            else:
+                er_rows = conn.execute(
+                    """SELECT source_id, canonical_key, resource_type, display_name,
+                              canonical_url, domain, identifier, confidence
+                       FROM explicit_resources"""
+                ).fetchall()
+            grouped: dict[int, list[dict[str, Any]]] = {}
+            for r in er_rows:
+                grouped.setdefault(int(r["source_id"]), []).append({
+                    "canonical_key": r["canonical_key"],
+                    "resource_type": r["resource_type"],
+                    "display_name": r["display_name"],
+                    "canonical_url": r["canonical_url"],
+                    "domain": r["domain"],
+                    "identifier": r["identifier"],
+                    "confidence": float(r["confidence"] or 0.8),
+                })
+            return grouped
+
+        if op == "list_sources_for_entity_lab":
+            mode = str(payload.get("mode") or "all").strip()
+            if mode == "pending":
+                rows = conn.execute(_er_select + " WHERE err.id IS NULL ORDER BY s.id ASC").fetchall()
+            else:
+                rows = conn.execute(_er_select + " ORDER BY s.id ASC").fetchall()
+            er_map = _load_explicit_resources_by_source(None)
+            _emit({"ok": True, "items": [_entity_signal_bundle_dict(r, er_map) for r in rows]})
+            return
+
+        if op == "get_source_for_entity_lab":
+            sid = int(payload["source_id"])
+            row = conn.execute(_er_select + " WHERE s.id = ?", (sid,)).fetchone()
+            if not row:
+                _emit({"error": "Source record not found.", "code": "not_found"}, 4)
+                return
+            er_map = _load_explicit_resources_by_source(sid)
+            _emit({"ok": True, **_entity_signal_bundle_dict(row, er_map)})
+            return
+
+        if op == "upsert_entity_recognition":
+            source_id = int(payload["source_id"])
+            src = conn.execute("SELECT id, capture_id FROM sources WHERE id = ?", (source_id,)).fetchone()
+            if not src:
+                _emit({"error": "Source record not found.", "code": "not_found"}, 4)
+                return
+            capture_id = int(src["capture_id"])
+            status = str(payload.get("status") or "no_entities").strip()
+            if status not in _VALID_ENTITY_RUN_STATUSES:
+                status = "no_entities"
+            now_s = int(time.time())
+            recognized_at = int(payload["recognized_at"]) if payload.get("recognized_at") is not None else now_s
+            last_checked = int(payload.get("last_checked_at") or now_s)
+            entities = payload.get("entities") if isinstance(payload.get("entities"), list) else []
+            dedup_actions = payload.get("dedup_actions") if isinstance(payload.get("dedup_actions"), list) else []
+            category_counts = payload.get("category_counts") if isinstance(payload.get("category_counts"), dict) else {}
+            signal_counts = payload.get("signal_counts") if isinstance(payload.get("signal_counts"), dict) else {}
+            warnings = payload.get("warnings") if isinstance(payload.get("warnings"), list) else []
+
+            def _do_upsert_er() -> None:
+                existing = conn.execute(
+                    "SELECT id, attempt_count FROM entity_recognition_runs WHERE source_id = ?",
+                    (source_id,),
+                ).fetchone()
+                if existing:
+                    conn.execute(
+                        """UPDATE entity_recognition_runs
+                           SET status = ?, input_hash = ?, ner_used = ?, ner_model = ?,
+                               entity_count = ?, raw_mentions_count = ?, dedup_collapsed_count = ?,
+                               category_counts_json = ?, signal_counts_json = ?, warnings_json = ?,
+                               processing_ms = ?, recognized_at = ?, last_checked_at = ?,
+                               last_error = ?, preserved_previous = ?, attempt_count = ?
+                           WHERE source_id = ?""",
+                        (
+                            status,
+                            payload.get("input_hash"),
+                            1 if payload.get("ner_used") else 0,
+                            payload.get("ner_model"),
+                            int(payload.get("entity_count") or len(entities)),
+                            int(payload.get("raw_mentions_count") or 0),
+                            int(payload.get("dedup_collapsed_count") or 0),
+                            json.dumps(category_counts),
+                            json.dumps(signal_counts),
+                            json.dumps(warnings),
+                            int(payload.get("processing_ms") or 0),
+                            recognized_at,
+                            last_checked,
+                            payload.get("last_error"),
+                            1 if payload.get("preserved_previous") else 0,
+                            int(existing["attempt_count"] or 1) + 1,
+                            source_id,
+                        ),
+                    )
+                else:
+                    conn.execute(
+                        """INSERT INTO entity_recognition_runs (
+                               source_id, capture_id, status, input_hash, ner_used, ner_model,
+                               entity_count, raw_mentions_count, dedup_collapsed_count,
+                               category_counts_json, signal_counts_json, warnings_json,
+                               processing_ms, recognized_at, last_checked_at,
+                               last_error, preserved_previous, attempt_count
+                           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
+                        (
+                            source_id,
+                            capture_id,
+                            status,
+                            payload.get("input_hash"),
+                            1 if payload.get("ner_used") else 0,
+                            payload.get("ner_model"),
+                            int(payload.get("entity_count") or len(entities)),
+                            int(payload.get("raw_mentions_count") or 0),
+                            int(payload.get("dedup_collapsed_count") or 0),
+                            json.dumps(category_counts),
+                            json.dumps(signal_counts),
+                            json.dumps(warnings),
+                            int(payload.get("processing_ms") or 0),
+                            recognized_at,
+                            last_checked,
+                            payload.get("last_error"),
+                            1 if payload.get("preserved_previous") else 0,
+                        ),
+                    )
+
+                if not payload.get("preserved_previous"):
+                    prev_ce_rows = conn.execute(
+                        "SELECT DISTINCT canonical_entity_id FROM recognized_entities WHERE source_id = ? AND canonical_entity_id IS NOT NULL",
+                        (source_id,),
+                    ).fetchall()
+                    touched_ce_ids: set[int] = {int(r[0]) for r in prev_ce_rows}
+
+                    conn.execute("DELETE FROM recognized_entities WHERE source_id = ?", (source_id,))
+                    conn.execute("DELETE FROM entity_dedup_logs WHERE source_id = ?", (source_id,))
+
+                    key_to_ce_id: dict[str, int] = {}
+                    for ent in entities:
+                        if not isinstance(ent, dict) or not ent.get("canonical_key"):
+                            continue
+                        ckey = str(ent.get("canonical_key"))[:180]
+                        cname = str(ent.get("canonical_name") or "")[:140]
+                        cat = str(ent.get("category") or "other")[:32]
+                        if cat not in _VALID_ENTITY_CATEGORIES:
+                            cat = "other"
+                        subcat = ent.get("subcategory")
+                        nform = str(ent.get("normalized_form") or cname.lower())[:160]
+                        sforms = ent.get("surface_forms") if isinstance(ent.get("surface_forms"), list) else []
+                        sigs = ent.get("signals") if isinstance(ent.get("signals"), list) else []
+                        meths = ent.get("methods") if isinstance(ent.get("methods"), list) else []
+                        pmeth = str(ent.get("primary_method") or "deterministic")[:60]
+                        conf = float(ent.get("confidence") or 0.85)
+                        mcount = int(ent.get("mention_count") or 1)
+                        curl = ent.get("canonical_url")
+                        dom = ent.get("domain")
+                        verif = str(ent.get("verification_status") or "auto_verified")[:32]
+                        if verif not in _VALID_ENTITY_VERIF_STATUSES:
+                            verif = "auto_verified"
+                        evidence = ent.get("evidence") if isinstance(ent.get("evidence"), list) else []
+
+                        ce_row = conn.execute(
+                            "SELECT id FROM canonical_entities WHERE canonical_key = ?",
+                            (ckey,),
+                        ).fetchone()
+                        if ce_row:
+                            ce_id = _resolve_active_canonical_id(conn, int(ce_row["id"]))
+                        else:
+                            cur_ce = conn.execute(
+                                """INSERT INTO canonical_entities (
+                                       canonical_key, canonical_name, category, subcategory,
+                                       normalized_form, aliases_json, signals_json, methods_json,
+                                       source_count, total_mentions, confidence, canonical_url,
+                                       domain, verification_status, created_at, updated_at
+                                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?)""",
+                                (
+                                    ckey,
+                                    cname,
+                                    cat,
+                                    subcat,
+                                    nform,
+                                    json.dumps(sforms[:30]),
+                                    json.dumps(sigs),
+                                    json.dumps(meths),
+                                    round(conf, 3),
+                                    curl,
+                                    dom,
+                                    verif,
+                                    now_s,
+                                    now_s,
+                                ),
+                            )
+                            ce_id = int(cur_ce.lastrowid)
+
+                        touched_ce_ids.add(ce_id)
+                        key_to_ce_id[ckey] = ce_id
+
+                        # Also guard against two entries resolving to the same merged canonical entity within one source
+                        already_in_src = conn.execute(
+                            "SELECT id, surface_forms_json, signals_json, methods_json, mention_count, confidence, evidence_json FROM recognized_entities WHERE source_id = ? AND canonical_key = ?",
+                            (source_id, ckey),
+                        ).fetchone()
+                        if not already_in_src:
+                            conn.execute(
+                                """INSERT INTO recognized_entities (
+                                       source_id, capture_id, canonical_entity_id, canonical_key,
+                                       canonical_name, category, subcategory, normalized_form,
+                                       surface_forms_json, signals_json, methods_json,
+                                       primary_method, confidence, mention_count,
+                                       canonical_url, domain, verification_status,
+                                       evidence_json, created_at, updated_at
+                                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                (
+                                    source_id,
+                                    capture_id,
+                                    ce_id,
+                                    ckey,
+                                    cname,
+                                    cat,
+                                    subcat,
+                                    nform,
+                                    json.dumps(sforms[:30]),
+                                    json.dumps(sigs),
+                                    json.dumps(meths),
+                                    pmeth,
+                                    round(conf, 3),
+                                    mcount,
+                                    curl,
+                                    dom,
+                                    verif,
+                                    json.dumps(evidence[:20]),
+                                    now_s,
+                                    now_s,
+                                ),
+                            )
+
+                    for da in dedup_actions:
+                        if not isinstance(da, dict) or not da.get("canonical_key"):
+                            continue
+                        d_ckey = str(da.get("canonical_key"))[:180]
+                        d_ce_id = key_to_ce_id.get(d_ckey)
+                        if d_ce_id is None:
+                            row_ce = conn.execute("SELECT id FROM canonical_entities WHERE canonical_key = ?", (d_ckey,)).fetchone()
+                            if row_ce:
+                                d_ce_id = _resolve_active_canonical_id(conn, int(row_ce["id"]))
+                        conn.execute(
+                            """INSERT INTO entity_dedup_logs (
+                                   source_id, canonical_entity_id, canonical_key, canonical_name,
+                                   merged_surface_form, reason, signal, created_at
+                               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                            (
+                                source_id,
+                                d_ce_id,
+                                d_ckey,
+                                str(da.get("canonical_name") or "")[:140],
+                                str(da.get("merged_surface_form") or "")[:140],
+                                str(da.get("reason") or "alias_canonicalization")[:60],
+                                str(da.get("signal") or "metadata")[:40],
+                                now_s,
+                            ),
+                        )
+
+                    for ce_id in touched_ce_ids:
+                        _recompute_canonical_entity(conn, ce_id)
+
+            _with_retry(_do_upsert_er)
+            run_row = conn.execute(
+                """SELECT err.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                          s.linked_shortcode, c.title AS capture_title,
+                          c.original_filename AS capture_original_filename
+                   FROM entity_recognition_runs err
+                   JOIN sources s ON s.id = err.source_id
+                   JOIN captures c ON c.id = err.capture_id
+                   WHERE err.source_id = ?""",
+                (source_id,),
+            ).fetchone()
+            ent_rows = conn.execute(
+                "SELECT * FROM recognized_entities WHERE source_id = ? ORDER BY confidence DESC, mention_count DESC, canonical_name ASC",
+                (source_id,),
+            ).fetchall()
+            dedup_rows = conn.execute(
+                "SELECT * FROM entity_dedup_logs WHERE source_id = ? ORDER BY id ASC LIMIT 100",
+                (source_id,),
+            ).fetchall()
+            item_out = _entity_run_row_to_dict(run_row) if run_row else {}
+            item_out["entities"] = [_recognized_entity_row_to_dict(er) for er in ent_rows]
+            item_out["dedup_logs"] = [_dedup_log_row_to_dict(dr) for dr in dedup_rows]
+            _emit({"ok": True, "item": item_out})
+            return
+
+        if op == "list_entity_recognitions":
+            status_f = (payload.get("status") or "").strip()
+            cat_f = (payload.get("category") or "").strip()
+            signal_f = (payload.get("signal") or "").strip()
+            q = (payload.get("q") or "").strip().lower()
+
+            rows = conn.execute(
+                """SELECT err.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                          s.linked_shortcode, c.title AS capture_title,
+                          c.original_filename AS capture_original_filename
+                   FROM entity_recognition_runs err
+                   JOIN sources s ON s.id = err.source_id
+                   JOIN captures c ON c.id = err.capture_id
+                   ORDER BY err.source_id ASC"""
+            ).fetchall()
+
+            items_out: list[dict[str, Any]] = []
+            for r in rows:
+                sid = int(r["source_id"])
+                if status_f and r["status"] != status_f:
+                    continue
+                ent_rows = conn.execute(
+                    "SELECT * FROM recognized_entities WHERE source_id = ? ORDER BY confidence DESC, mention_count DESC, canonical_name ASC",
+                    (sid,),
+                ).fetchall()
+                if cat_f and not any(er["category"] == cat_f for er in ent_rows):
+                    continue
+                if signal_f and not any(signal_f in _safe_json_loads(er["signals_json"], []) for er in ent_rows):
+                    continue
+                if q:
+                    blob = " ".join([
+                        r["capture_title"] or "",
+                        r["original_input"] or "",
+                        r["platform"] or "",
+                        r["source_type"] or "",
+                        " ".join(er["canonical_name"] for er in ent_rows),
+                        " ".join(er["surface_forms_json"] or "" for er in ent_rows),
+                    ]).lower()
+                    if q not in blob:
+                        continue
+                dedup_rows = conn.execute(
+                    "SELECT * FROM entity_dedup_logs WHERE source_id = ? ORDER BY id ASC LIMIT 80",
+                    (sid,),
+                ).fetchall()
+                d = _entity_run_row_to_dict(r)
+                d["entities"] = [_recognized_entity_row_to_dict(er) for er in ent_rows]
+                d["dedup_logs"] = [_dedup_log_row_to_dict(dr) for dr in dedup_rows]
+                items_out.append(d)
+
+            total_sources = int(conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0])
+            total_runs = int(conn.execute("SELECT COUNT(*) FROM entity_recognition_runs").fetchone()[0])
+            status_counts = dict(
+                conn.execute("SELECT status, COUNT(*) FROM entity_recognition_runs GROUP BY status").fetchall()
+            )
+            total_source_entities = int(conn.execute("SELECT COUNT(*) FROM recognized_entities").fetchone()[0])
+            canonical_total = int(
+                conn.execute("SELECT COUNT(*) FROM canonical_entities WHERE merged_into_id IS NULL").fetchone()[0]
+            )
+            multi_source_canonical = int(
+                conn.execute("SELECT COUNT(*) FROM canonical_entities WHERE merged_into_id IS NULL AND source_count > 1").fetchone()[0]
+            )
+            merged_canonical = int(
+                conn.execute("SELECT COUNT(*) FROM canonical_entities WHERE merged_into_id IS NOT NULL").fetchone()[0]
+            )
+            total_raw_mentions = int(
+                conn.execute("SELECT COALESCE(SUM(raw_mentions_count), 0) FROM entity_recognition_runs").fetchone()[0]
+            )
+            total_dedup_collapsed = int(
+                conn.execute("SELECT COALESCE(SUM(dedup_collapsed_count), 0) FROM entity_recognition_runs").fetchone()[0]
+            )
+            total_dedup_actions = int(conn.execute("SELECT COUNT(*) FROM entity_dedup_logs").fetchone()[0])
+            cat_rows = conn.execute(
+                "SELECT category, COUNT(*) AS c FROM canonical_entities WHERE merged_into_id IS NULL GROUP BY category ORDER BY c DESC, category ASC"
+            ).fetchall()
+            sig_rows = conn.execute("SELECT signals_json FROM canonical_entities WHERE merged_into_id IS NULL").fetchall()
+            sig_counter: dict[str, int] = {}
+            for sr in sig_rows:
+                for sn in _safe_json_loads(sr["signals_json"], []):
+                    sig_counter[str(sn)] = sig_counter.get(str(sn), 0) + 1
+            top_rows = conn.execute(
+                """SELECT * FROM canonical_entities
+                   WHERE merged_into_id IS NULL
+                   ORDER BY source_count DESC, total_mentions DESC, confidence DESC, canonical_name ASC
+                   LIMIT 20"""
+            ).fetchall()
+
+            _emit({
+                "ok": True,
+                "items": items_out,
+                "total": len(items_out),
+                "summary": {
+                    "sources_total": total_sources,
+                    "sources_recognized": total_runs,
+                    "sources_pending": max(0, total_sources - total_runs),
+                    "completed_count": int(status_counts.get("completed", 0)),
+                    "partial_count": int(status_counts.get("partial", 0)),
+                    "no_entities_count": int(status_counts.get("no_entities", 0)),
+                    "failed_count": int(status_counts.get("failed", 0)),
+                    "total_source_entities": total_source_entities,
+                    "canonical_total": canonical_total,
+                    "multi_source_canonical": multi_source_canonical,
+                    "merged_canonical": merged_canonical,
+                    "total_raw_mentions": total_raw_mentions,
+                    "total_dedup_collapsed": total_dedup_collapsed,
+                    "total_dedup_actions": total_dedup_actions,
+                    "by_category": [{"name": r["category"], "count": int(r["c"])} for r in cat_rows],
+                    "by_signal": [
+                        {"name": k, "count": v}
+                        for k, v in sorted(sig_counter.items(), key=lambda kv: (-kv[1], kv[0]))
+                    ],
+                    "top_canonical": [_canonical_entity_row_to_dict(tr) for tr in top_rows],
+                },
+            })
+            return
+
+        if op == "get_entity_recognition":
+            sid = int(payload["source_id"])
+            row = conn.execute(
+                """SELECT err.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                          s.linked_shortcode, c.title AS capture_title,
+                          c.original_filename AS capture_original_filename
+                   FROM entity_recognition_runs err
+                   JOIN sources s ON s.id = err.source_id
+                   JOIN captures c ON c.id = err.capture_id
+                   WHERE err.source_id = ?""",
+                (sid,),
+            ).fetchone()
+            if not row:
+                _emit({"error": "Entity recognition record not found.", "code": "not_found"}, 4)
+                return
+            ent_rows = conn.execute(
+                "SELECT * FROM recognized_entities WHERE source_id = ? ORDER BY confidence DESC, mention_count DESC, canonical_name ASC",
+                (sid,),
+            ).fetchall()
+            dedup_rows = conn.execute(
+                "SELECT * FROM entity_dedup_logs WHERE source_id = ? ORDER BY id ASC LIMIT 100",
+                (sid,),
+            ).fetchall()
+            out = _entity_run_row_to_dict(row)
+            out["entities"] = [_recognized_entity_row_to_dict(er) for er in ent_rows]
+            out["dedup_logs"] = [_dedup_log_row_to_dict(dr) for dr in dedup_rows]
+            _emit({"ok": True, "item": out})
+            return
+
+        if op == "list_canonical_entities":
+            cat_f = (payload.get("category") or "").strip()
+            signal_f = (payload.get("signal") or "").strip()
+            verif_f = (payload.get("verification_status") or "").strip()
+            multi_only = bool(payload.get("multi_source_only"))
+            q = (payload.get("q") or "").strip().lower()
+
+            rows = conn.execute(
+                """SELECT * FROM canonical_entities
+                   WHERE merged_into_id IS NULL
+                   ORDER BY source_count DESC, total_mentions DESC, confidence DESC, canonical_name ASC
+                   LIMIT 500"""
+            ).fetchall()
+
+            source_rows = conn.execute(
+                """SELECT re.canonical_entity_id, re.source_id, re.mention_count, re.confidence,
+                          re.surface_forms_json, re.signals_json, re.evidence_json,
+                          s.platform, s.source_type, s.linked_shortcode, c.title AS capture_title
+                   FROM recognized_entities re
+                   JOIN sources s ON s.id = re.source_id
+                   JOIN captures c ON c.id = re.capture_id
+                   WHERE re.canonical_entity_id IS NOT NULL"""
+            ).fetchall()
+            sources_by_ce: dict[int, list[dict[str, Any]]] = {}
+            for sr in source_rows:
+                ce_id = int(sr["canonical_entity_id"])
+                sources_by_ce.setdefault(ce_id, []).append({
+                    "source_id": int(sr["source_id"]),
+                    "platform": sr["platform"],
+                    "source_type": sr["source_type"],
+                    "linked_shortcode": sr["linked_shortcode"],
+                    "capture_title": sr["capture_title"],
+                    "mention_count": int(sr["mention_count"] or 1),
+                    "confidence": float(sr["confidence"] or 0),
+                    "surface_forms": _safe_json_loads(sr["surface_forms_json"], []),
+                    "signals": _safe_json_loads(sr["signals_json"], []),
+                    "evidence": _safe_json_loads(sr["evidence_json"], [])[:4],
+                })
+
+            out_entities: list[dict[str, Any]] = []
+            for r in rows:
+                if multi_only and int(r["source_count"] or 0) < 2:
+                    continue
+                if cat_f and r["category"] != cat_f:
+                    continue
+                if verif_f and r["verification_status"] != verif_f:
+                    continue
+                if signal_f and signal_f not in _safe_json_loads(r["signals_json"], []):
+                    continue
+                if q:
+                    blob = " ".join([
+                        r["canonical_name"] or "",
+                        r["canonical_key"] or "",
+                        r["normalized_form"] or "",
+                        r["category"] or "",
+                        r["subcategory"] or "",
+                        r["aliases_json"] or "",
+                        r["domain"] or "",
+                    ]).lower()
+                    if q not in blob:
+                        continue
+                d = _canonical_entity_row_to_dict(r)
+                d["sources"] = sources_by_ce.get(d["id"], [])
+                out_entities.append(d)
+
+            _emit({"ok": True, "entities": out_entities, "total": len(out_entities)})
+            return
+
+        if op == "update_canonical_entity":
+            ce_id = int(payload["id"])
+            row = conn.execute("SELECT * FROM canonical_entities WHERE id = ?", (ce_id,)).fetchone()
+            if not row:
+                _emit({"error": "Canonical entity not found.", "code": "not_found"}, 4)
+                return
+            verif = payload.get("verification_status")
+            new_name = payload.get("canonical_name")
+            new_cat = payload.get("category")
+            if verif is not None and str(verif) not in _VALID_ENTITY_VERIF_STATUSES:
+                _emit({"error": f"Invalid verification_status: {verif}", "code": "invalid_input"}, 2)
+                return
+            if new_cat is not None and str(new_cat) not in _VALID_ENTITY_CATEGORIES:
+                _emit({"error": f"Invalid category: {new_cat}", "code": "invalid_input"}, 2)
+                return
+            now_s = int(time.time())
+            upd_verif = str(verif) if verif is not None else row["verification_status"]
+            upd_name = str(new_name).strip()[:140] if (new_name is not None and str(new_name).strip()) else row["canonical_name"]
+            upd_cat = str(new_cat) if new_cat is not None else row["category"]
+
+            def _do_upd_ce() -> None:
+                conn.execute(
+                    """UPDATE canonical_entities
+                       SET verification_status = ?, canonical_name = ?, category = ?, updated_at = ?
+                       WHERE id = ?""",
+                    (upd_verif, upd_name, upd_cat, now_s, ce_id),
+                )
+                conn.execute(
+                    """UPDATE recognized_entities
+                       SET verification_status = ?, canonical_name = ?, category = ?, updated_at = ?
+                       WHERE canonical_entity_id = ?""",
+                    (upd_verif, upd_name, upd_cat, now_s, ce_id),
+                )
+
+            _with_retry(_do_upd_ce)
+            updated = conn.execute("SELECT * FROM canonical_entities WHERE id = ?", (ce_id,)).fetchone()
+            _emit({"ok": True, "entity": _canonical_entity_row_to_dict(updated) if updated else {}})
+            return
+
+        if op == "merge_canonical_entities":
+            src_id = int(payload["source_entity_id"])
+            tgt_id = int(payload["target_entity_id"])
+            if src_id == tgt_id:
+                _emit({"error": "Cannot merge a canonical entity into itself.", "code": "invalid_input"}, 2)
+                return
+            src_row = conn.execute("SELECT * FROM canonical_entities WHERE id = ?", (src_id,)).fetchone()
+            tgt_row = conn.execute("SELECT * FROM canonical_entities WHERE id = ?", (tgt_id,)).fetchone()
+            if not src_row or not tgt_row:
+                _emit({"error": "Canonical entity not found for merge.", "code": "not_found"}, 4)
+                return
+            tgt_active = _resolve_active_canonical_id(conn, tgt_id)
+            if tgt_active == src_id:
+                _emit({"error": "Cannot create a merge cycle.", "code": "invalid_input"}, 2)
+                return
+            now_s = int(time.time())
+
+            def _do_merge_ce() -> None:
+                # Copy aliases into target before reassigning
+                tgt_cur = conn.execute("SELECT * FROM canonical_entities WHERE id = ?", (tgt_active,)).fetchone()
+                src_aliases = _safe_json_loads(src_row["aliases_json"], [])
+                tgt_aliases = _safe_json_loads(tgt_cur["aliases_json"], []) if tgt_cur else []
+                merged_aliases_map: dict[str, str] = {}
+                for a in [*tgt_aliases, *src_aliases, src_row["canonical_name"]]:
+                    s = str(a).strip()
+                    if s and s.lower() not in merged_aliases_map:
+                        merged_aliases_map[s.lower()] = s
+
+                conn.execute(
+                    "UPDATE canonical_entities SET aliases_json = ?, updated_at = ? WHERE id = ?",
+                    (json.dumps(list(merged_aliases_map.values())[:40]), now_s, tgt_active),
+                )
+                conn.execute(
+                    "UPDATE recognized_entities SET canonical_entity_id = ?, updated_at = ? WHERE canonical_entity_id = ?",
+                    (tgt_active, now_s, src_id),
+                )
+                conn.execute(
+                    "UPDATE canonical_entities SET merged_into_id = ?, source_count = 0, total_mentions = 0, updated_at = ? WHERE id = ?",
+                    (tgt_active, now_s, src_id),
+                )
+                conn.execute(
+                    """INSERT INTO entity_dedup_logs (
+                           source_id, canonical_entity_id, canonical_key, canonical_name,
+                           merged_surface_form, reason, signal, created_at
+                       ) VALUES (NULL, ?, ?, ?, ?, 'manual_merge', 'curation', ?)""",
+                    (
+                        tgt_active,
+                        tgt_cur["canonical_key"] if tgt_cur else tgt_row["canonical_key"],
+                        tgt_cur["canonical_name"] if tgt_cur else tgt_row["canonical_name"],
+                        src_row["canonical_name"],
+                        now_s,
+                    ),
+                )
+                _recompute_canonical_entity(conn, tgt_active)
+
+            _with_retry(_do_merge_ce)
+            tgt_updated = conn.execute("SELECT * FROM canonical_entities WHERE id = ?", (tgt_active,)).fetchone()
+            _emit({
+                "ok": True,
+                "merged_source_id": src_id,
+                "target": _canonical_entity_row_to_dict(tgt_updated) if tgt_updated else {},
+            })
+            return
+
+        if op == "list_entity_dedup_logs":
+            reason_f = (payload.get("reason") or "").strip()
+            q = (payload.get("q") or "").strip().lower()
+            rows = conn.execute(
+                """SELECT edl.*, c.title AS capture_title, s.platform
+                   FROM entity_dedup_logs edl
+                   LEFT JOIN sources s ON s.id = edl.source_id
+                   LEFT JOIN captures c ON c.id = s.capture_id
+                   ORDER BY edl.id DESC
+                   LIMIT 300"""
+            ).fetchall()
+            out_logs: list[dict[str, Any]] = []
+            for r in rows:
+                if reason_f and r["reason"] != reason_f:
+                    continue
+                if q:
+                    blob = " ".join([
+                        r["canonical_name"] or "",
+                        r["canonical_key"] or "",
+                        r["merged_surface_form"] or "",
+                        r["reason"] or "",
+                        r["capture_title"] or "",
+                    ]).lower()
+                    if q not in blob:
+                        continue
+                out_logs.append(_dedup_log_row_to_dict(r))
+            _emit({"ok": True, "logs": out_logs, "total": len(out_logs)})
+            return
+
+        # Stage 2C: Implicit Resource Discovery ops
+        _id_select = """SELECT s.id AS source_id, s.capture_id, s.platform, s.source_type,
+                               s.original_input, s.normalized_url, s.linked_shortcode,
+                               c.title AS capture_title, c.notes AS capture_notes,
+                               c.original_filename AS capture_original_filename,
+                               sm.title AS meta_title, sm.description AS meta_description,
+                               sm.author AS meta_author, sm.author_url AS meta_author_url,
+                               sm.site_name AS meta_site_name,
+                               ma.transcript AS ma_transcript,
+                               va.combined_ocr_text AS va_ocr_text,
+                               we.title AS web_title, we.clean_text AS web_clean_text,
+                               we.social_meta_json AS web_social_meta_json,
+                               rd.kind AS rd_kind, rd.title AS rd_title, rd.description AS rd_description,
+                               rd.owner_or_author AS rd_owner_or_author, rd.clean_text AS rd_clean_text,
+                               rd.repo_meta_json AS rd_repo_meta_json,
+                               i.author AS ig_author, i.caption AS ig_caption, i.transcript AS ig_transcript,
+                               cu.brief_summary AS cu_brief_summary, cu.detailed_summary AS cu_detailed_summary,
+                               cu.topics_json AS cu_topics_json, cu.keywords_json AS cu_keywords_json,
+                               cu.insights_json AS cu_insights_json,
+                               idr.id AS idr_id, idr.status AS idr_status,
+                               idr.input_hash AS idr_input_hash,
+                               idr.resource_count AS idr_resource_count,
+                               idr.discovered_at AS idr_discovered_at
+                        FROM sources s
+                        JOIN captures c ON c.id = s.capture_id
+                        LEFT JOIN source_metadata sm ON sm.source_id = s.id
+                        LEFT JOIN media_analysis ma ON ma.source_id = s.id
+                        LEFT JOIN visual_analysis va ON va.source_id = s.id
+                        LEFT JOIN web_extractions we ON we.source_id = s.id
+                        LEFT JOIN repo_doc_extractions rd ON rd.source_id = s.id
+                        LEFT JOIN item i ON i.shortcode = s.linked_shortcode
+                        LEFT JOIN content_understanding cu ON cu.source_id = s.id
+                        LEFT JOIN implicit_discovery_runs idr ON idr.source_id = s.id"""
+
+        def _load_recognized_entities_by_source(sid_filter: int | None = None) -> dict[int, list[dict[str, Any]]]:
+            if sid_filter is not None:
+                re_rows = conn.execute(
+                    """SELECT source_id, canonical_key, canonical_name, category, subcategory,
+                              signals_json, mention_count, confidence, canonical_url, domain
+                       FROM recognized_entities WHERE source_id = ?""",
+                    (sid_filter,),
+                ).fetchall()
+            else:
+                re_rows = conn.execute(
+                    """SELECT source_id, canonical_key, canonical_name, category, subcategory,
+                              signals_json, mention_count, confidence, canonical_url, domain
+                       FROM recognized_entities"""
+                ).fetchall()
+            grouped: dict[int, list[dict[str, Any]]] = {}
+            for r in re_rows:
+                grouped.setdefault(int(r["source_id"]), []).append({
+                    "canonical_key": r["canonical_key"],
+                    "canonical_name": r["canonical_name"],
+                    "category": r["category"],
+                    "subcategory": r["subcategory"],
+                    "signals": _safe_json_loads(r["signals_json"], []),
+                    "mention_count": int(r["mention_count"] or 1),
+                    "confidence": float(r["confidence"] or 0.8),
+                    "canonical_url": r["canonical_url"],
+                    "domain": r["domain"],
+                })
+            return grouped
+
+        if op == "list_sources_for_implicit_lab":
+            mode = str(payload.get("mode") or "all").strip()
+            if mode == "pending":
+                rows = conn.execute(_id_select + " WHERE idr.id IS NULL ORDER BY s.id ASC").fetchall()
+            else:
+                rows = conn.execute(_id_select + " ORDER BY s.id ASC").fetchall()
+            er_map = _load_explicit_resources_by_source(None)
+            ent_map = _load_recognized_entities_by_source(None)
+            _emit({"ok": True, "items": [_implicit_signal_bundle_dict(r, er_map, ent_map) for r in rows]})
+            return
+
+        if op == "get_source_for_implicit_lab":
+            sid = int(payload["source_id"])
+            row = conn.execute(_id_select + " WHERE s.id = ?", (sid,)).fetchone()
+            if not row:
+                _emit({"error": "Source record not found.", "code": "not_found"}, 4)
+                return
+            er_map = _load_explicit_resources_by_source(sid)
+            ent_map = _load_recognized_entities_by_source(sid)
+            _emit({"ok": True, **_implicit_signal_bundle_dict(row, er_map, ent_map)})
+            return
+
+        if op == "upsert_implicit_discovery":
+            source_id = int(payload["source_id"])
+            src = conn.execute("SELECT id, capture_id FROM sources WHERE id = ?", (source_id,)).fetchone()
+            if not src:
+                _emit({"error": "Source record not found.", "code": "not_found"}, 4)
+                return
+            capture_id = int(src["capture_id"])
+            status = str(payload.get("status") or "no_implicit").strip()
+            if status not in _VALID_IMPLICIT_RUN_STATUSES:
+                status = "no_implicit"
+            now_s = int(time.time())
+            discovered_at = int(payload["discovered_at"]) if payload.get("discovered_at") is not None else now_s
+            last_checked = int(payload.get("last_checked_at") or now_s)
+            resources = payload.get("resources") if isinstance(payload.get("resources"), list) else []
+            inf_counts = payload.get("inference_type_counts") if isinstance(payload.get("inference_type_counts"), dict) else {}
+            res_counts = payload.get("resource_type_counts") if isinstance(payload.get("resource_type_counts"), dict) else {}
+            sig_counts = payload.get("signal_counts") if isinstance(payload.get("signal_counts"), dict) else {}
+            warnings = payload.get("warnings") if isinstance(payload.get("warnings"), list) else []
+
+            def _do_upsert_id() -> None:
+                existing = conn.execute(
+                    "SELECT id, attempt_count FROM implicit_discovery_runs WHERE source_id = ?",
+                    (source_id,),
+                ).fetchone()
+                if existing:
+                    conn.execute(
+                        """UPDATE implicit_discovery_runs
+                           SET status = ?, input_hash = ?, resource_count = ?,
+                               inference_type_counts_json = ?, resource_type_counts_json = ?,
+                               signal_counts_json = ?, warnings_json = ?, processing_ms = ?,
+                               discovered_at = ?, last_checked_at = ?, last_error = ?,
+                               preserved_previous = ?, attempt_count = ?
+                           WHERE source_id = ?""",
+                        (
+                            status,
+                            payload.get("input_hash"),
+                            int(payload.get("resource_count") or len(resources)),
+                            json.dumps(inf_counts),
+                            json.dumps(res_counts),
+                            json.dumps(sig_counts),
+                            json.dumps(warnings),
+                            int(payload.get("processing_ms") or 0),
+                            discovered_at,
+                            last_checked,
+                            payload.get("last_error"),
+                            1 if payload.get("preserved_previous") else 0,
+                            int(existing["attempt_count"] or 1) + 1,
+                            source_id,
+                        ),
+                    )
+                else:
+                    conn.execute(
+                        """INSERT INTO implicit_discovery_runs (
+                               source_id, capture_id, status, input_hash, resource_count,
+                               inference_type_counts_json, resource_type_counts_json,
+                               signal_counts_json, warnings_json, processing_ms,
+                               discovered_at, last_checked_at, last_error,
+                               preserved_previous, attempt_count
+                           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
+                        (
+                            source_id,
+                            capture_id,
+                            status,
+                            payload.get("input_hash"),
+                            int(payload.get("resource_count") or len(resources)),
+                            json.dumps(inf_counts),
+                            json.dumps(res_counts),
+                            json.dumps(sig_counts),
+                            json.dumps(warnings),
+                            int(payload.get("processing_ms") or 0),
+                            discovered_at,
+                            last_checked,
+                            payload.get("last_error"),
+                            1 if payload.get("preserved_previous") else 0,
+                        ),
+                    )
+
+                if not payload.get("preserved_previous"):
+                    prev_rows = conn.execute(
+                        "SELECT canonical_implicit_id, canonical_key, curation_status FROM implicit_resources WHERE source_id = ?",
+                        (source_id,),
+                    ).fetchall()
+                    touched_ci_ids: set[int] = {
+                        int(pr["canonical_implicit_id"]) for pr in prev_rows if pr["canonical_implicit_id"] is not None
+                    }
+                    prev_curation_by_key: dict[str, str] = {
+                        str(pr["canonical_key"]): str(pr["curation_status"] or "suggested")
+                        for pr in prev_rows
+                    }
+
+                    conn.execute("DELETE FROM implicit_resources WHERE source_id = ?", (source_id,))
+
+                    for res_item in resources:
+                        if not isinstance(res_item, dict) or not res_item.get("canonical_key"):
+                            continue
+                        ckey = str(res_item.get("canonical_key"))[:180]
+                        dname = str(res_item.get("display_name") or "")[:160]
+                        rtype = str(res_item.get("resource_type") or "website")[:40]
+                        itype = str(res_item.get("inference_type") or "contextual_semantic_match")[:50]
+                        curl = res_item.get("canonical_url")
+                        dom = res_item.get("domain")
+                        conf = float(res_item.get("confidence") or 0.8)
+                        rat = str(res_item.get("rationale") or "")[:600]
+                        triggers = res_item.get("triggering_entities") if isinstance(res_item.get("triggering_entities"), list) else []
+                        sigs = res_item.get("signals") if isinstance(res_item.get("signals"), list) else []
+                        evidence = res_item.get("evidence") if isinstance(res_item.get("evidence"), list) else []
+
+                        ci_row = conn.execute(
+                            "SELECT id, curation_status FROM implicit_canonical_resources WHERE canonical_key = ?",
+                            (ckey,),
+                        ).fetchone()
+                        if ci_row:
+                            ci_id = int(ci_row["id"])
+                            cur_status = str(ci_row["curation_status"] or "suggested")
+                        else:
+                            cur_status = prev_curation_by_key.get(ckey) or str(res_item.get("curation_status") or "suggested")
+                            if cur_status not in _VALID_IMPLICIT_CURATION:
+                                cur_status = "suggested"
+                            cur_ci = conn.execute(
+                                """INSERT INTO implicit_canonical_resources (
+                                       canonical_key, display_name, resource_type, inference_type,
+                                       canonical_url, domain, source_count, confidence, rationale,
+                                       triggering_entities_json, signals_json, curation_status,
+                                       created_at, updated_at
+                                   ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)""",
+                                (
+                                    ckey,
+                                    dname,
+                                    rtype,
+                                    itype,
+                                    curl,
+                                    dom,
+                                    round(conf, 3),
+                                    rat,
+                                    json.dumps(triggers[:25]),
+                                    json.dumps(sigs[:15]),
+                                    cur_status,
+                                    now_s,
+                                    now_s,
+                                ),
+                            )
+                            ci_id = int(cur_ci.lastrowid)
+
+                        touched_ci_ids.add(ci_id)
+                        conn.execute(
+                            """INSERT INTO implicit_resources (
+                                   source_id, capture_id, canonical_implicit_id, canonical_key,
+                                   display_name, resource_type, inference_type, canonical_url,
+                                   domain, confidence, rationale, triggering_entities_json,
+                                   signals_json, curation_status, evidence_json, created_at, updated_at
+                               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                            (
+                                source_id,
+                                capture_id,
+                                ci_id,
+                                ckey,
+                                dname,
+                                rtype,
+                                itype,
+                                curl,
+                                dom,
+                                round(conf, 3),
+                                rat,
+                                json.dumps(triggers[:25]),
+                                json.dumps(sigs[:15]),
+                                cur_status,
+                                json.dumps(evidence[:15]),
+                                now_s,
+                                now_s,
+                            ),
+                        )
+
+                    for ci_id in touched_ci_ids:
+                        _recompute_implicit_canonical(conn, ci_id)
+
+            _with_retry(_do_upsert_id)
+            run_row = conn.execute(
+                """SELECT idr.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                          s.linked_shortcode, c.title AS capture_title,
+                          c.original_filename AS capture_original_filename
+                   FROM implicit_discovery_runs idr
+                   JOIN sources s ON s.id = idr.source_id
+                   JOIN captures c ON c.id = idr.capture_id
+                   WHERE idr.source_id = ?""",
+                (source_id,),
+            ).fetchone()
+            res_rows = conn.execute(
+                "SELECT * FROM implicit_resources WHERE source_id = ? ORDER BY confidence DESC, display_name ASC",
+                (source_id,),
+            ).fetchall()
+            item_out = _implicit_run_row_to_dict(run_row) if run_row else {}
+            item_out["resources"] = [_implicit_resource_row_to_dict(rr) for rr in res_rows]
+            _emit({"ok": True, "item": item_out})
+            return
+
+        if op == "list_implicit_discoveries":
+            status_f = (payload.get("status") or "").strip()
+            inf_f = (payload.get("inference_type") or "").strip()
+            rtype_f = (payload.get("resource_type") or "").strip()
+            q = (payload.get("q") or "").strip().lower()
+
+            rows = conn.execute(
+                """SELECT idr.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                          s.linked_shortcode, c.title AS capture_title,
+                          c.original_filename AS capture_original_filename
+                   FROM implicit_discovery_runs idr
+                   JOIN sources s ON s.id = idr.source_id
+                   JOIN captures c ON c.id = idr.capture_id
+                   ORDER BY idr.source_id ASC"""
+            ).fetchall()
+
+            items_out: list[dict[str, Any]] = []
+            for r in rows:
+                sid = int(r["source_id"])
+                if status_f and r["status"] != status_f:
+                    continue
+                res_rows = conn.execute(
+                    "SELECT * FROM implicit_resources WHERE source_id = ? ORDER BY confidence DESC, display_name ASC",
+                    (sid,),
+                ).fetchall()
+                if inf_f and not any(rr["inference_type"] == inf_f for rr in res_rows):
+                    continue
+                if rtype_f and not any(rr["resource_type"] == rtype_f for rr in res_rows):
+                    continue
+                if q:
+                    blob = " ".join([
+                        r["capture_title"] or "",
+                        r["original_input"] or "",
+                        r["platform"] or "",
+                        r["source_type"] or "",
+                        " ".join(rr["display_name"] for rr in res_rows),
+                        " ".join(rr["rationale"] or "" for rr in res_rows),
+                        " ".join(rr["domain"] or "" for rr in res_rows),
+                    ]).lower()
+                    if q not in blob:
+                        continue
+                d = _implicit_run_row_to_dict(r)
+                d["resources"] = [_implicit_resource_row_to_dict(rr) for rr in res_rows]
+                items_out.append(d)
+
+            total_sources = int(conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0])
+            total_runs = int(conn.execute("SELECT COUNT(*) FROM implicit_discovery_runs").fetchone()[0])
+            status_counts = dict(
+                conn.execute("SELECT status, COUNT(*) FROM implicit_discovery_runs GROUP BY status").fetchall()
+            )
+            total_source_links = int(conn.execute("SELECT COUNT(*) FROM implicit_resources").fetchone()[0])
+            canonical_total = int(conn.execute("SELECT COUNT(*) FROM implicit_canonical_resources").fetchone()[0])
+            multi_source_canonical = int(
+                conn.execute("SELECT COUNT(*) FROM implicit_canonical_resources WHERE source_count > 1").fetchone()[0]
+            )
+            curation_counts = dict(
+                conn.execute("SELECT curation_status, COUNT(*) FROM implicit_canonical_resources GROUP BY curation_status").fetchall()
+            )
+            inf_rows = conn.execute(
+                "SELECT inference_type, COUNT(*) AS c FROM implicit_canonical_resources GROUP BY inference_type ORDER BY c DESC, inference_type ASC"
+            ).fetchall()
+            rtype_rows = conn.execute(
+                "SELECT resource_type, COUNT(*) AS c FROM implicit_canonical_resources GROUP BY resource_type ORDER BY c DESC, resource_type ASC"
+            ).fetchall()
+            sig_rows = conn.execute("SELECT signals_json FROM implicit_canonical_resources").fetchall()
+            sig_counter: dict[str, int] = {}
+            for sr in sig_rows:
+                for sn in _safe_json_loads(sr["signals_json"], []):
+                    sig_counter[str(sn)] = sig_counter.get(str(sn), 0) + 1
+
+            _emit({
+                "ok": True,
+                "items": items_out,
+                "total": len(items_out),
+                "summary": {
+                    "sources_total": total_sources,
+                    "sources_discovered": total_runs,
+                    "sources_pending": max(0, total_sources - total_runs),
+                    "completed_count": int(status_counts.get("completed", 0)),
+                    "partial_count": int(status_counts.get("partial", 0)),
+                    "no_implicit_count": int(status_counts.get("no_implicit", 0)),
+                    "failed_count": int(status_counts.get("failed", 0)),
+                    "total_source_links": total_source_links,
+                    "canonical_total": canonical_total,
+                    "multi_source_canonical": multi_source_canonical,
+                    "accepted_count": int(curation_counts.get("accepted", 0)),
+                    "dismissed_count": int(curation_counts.get("dismissed", 0)),
+                    "suggested_count": int(curation_counts.get("suggested", 0)),
+                    "by_inference_type": [{"name": r["inference_type"], "count": int(r["c"])} for r in inf_rows],
+                    "by_resource_type": [{"name": r["resource_type"], "count": int(r["c"])} for r in rtype_rows],
+                    "by_signal": [
+                        {"name": k, "count": v}
+                        for k, v in sorted(sig_counter.items(), key=lambda kv: (-kv[1], kv[0]))
+                    ],
+                },
+            })
+            return
+
+        if op == "get_implicit_discovery":
+            sid = int(payload["source_id"])
+            row = conn.execute(
+                """SELECT idr.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                          s.linked_shortcode, c.title AS capture_title,
+                          c.original_filename AS capture_original_filename
+                   FROM implicit_discovery_runs idr
+                   JOIN sources s ON s.id = idr.source_id
+                   JOIN captures c ON c.id = idr.capture_id
+                   WHERE idr.source_id = ?""",
+                (sid,),
+            ).fetchone()
+            if not row:
+                _emit({"error": "Implicit discovery record not found.", "code": "not_found"}, 4)
+                return
+            res_rows = conn.execute(
+                "SELECT * FROM implicit_resources WHERE source_id = ? ORDER BY confidence DESC, display_name ASC",
+                (sid,),
+            ).fetchall()
+            out = _implicit_run_row_to_dict(row)
+            out["resources"] = [_implicit_resource_row_to_dict(rr) for rr in res_rows]
+            _emit({"ok": True, "item": out})
+            return
+
+        if op == "list_implicit_canonical":
+            inf_f = (payload.get("inference_type") or "").strip()
+            rtype_f = (payload.get("resource_type") or "").strip()
+            cur_f = (payload.get("curation_status") or "").strip()
+            multi_only = bool(payload.get("multi_source_only"))
+            q = (payload.get("q") or "").strip().lower()
+
+            rows = conn.execute(
+                """SELECT * FROM implicit_canonical_resources
+                   ORDER BY (curation_status = 'accepted') DESC, source_count DESC, confidence DESC, display_name ASC
+                   LIMIT 500"""
+            ).fetchall()
+
+            link_rows = conn.execute(
+                """SELECT ir.canonical_implicit_id, ir.source_id, ir.confidence, ir.rationale,
+                          ir.triggering_entities_json, ir.signals_json, ir.evidence_json,
+                          s.platform, s.source_type, s.linked_shortcode, c.title AS capture_title
+                   FROM implicit_resources ir
+                   JOIN sources s ON s.id = ir.source_id
+                   JOIN captures c ON c.id = ir.capture_id
+                   WHERE ir.canonical_implicit_id IS NOT NULL"""
+            ).fetchall()
+            sources_by_ci: dict[int, list[dict[str, Any]]] = {}
+            for lr in link_rows:
+                ci_id = int(lr["canonical_implicit_id"])
+                sources_by_ci.setdefault(ci_id, []).append({
+                    "source_id": int(lr["source_id"]),
+                    "platform": lr["platform"],
+                    "source_type": lr["source_type"],
+                    "linked_shortcode": lr["linked_shortcode"],
+                    "capture_title": lr["capture_title"],
+                    "confidence": float(lr["confidence"] or 0),
+                    "rationale": lr["rationale"] or "",
+                    "triggering_entities": _safe_json_loads(lr["triggering_entities_json"], []),
+                    "signals": _safe_json_loads(lr["signals_json"], []),
+                    "evidence": _safe_json_loads(lr["evidence_json"], [])[:4],
+                })
+
+            out_list: list[dict[str, Any]] = []
+            for r in rows:
+                if multi_only and int(r["source_count"] or 0) < 2:
+                    continue
+                if inf_f and r["inference_type"] != inf_f:
+                    continue
+                if rtype_f and r["resource_type"] != rtype_f:
+                    continue
+                if cur_f and r["curation_status"] != cur_f:
+                    continue
+                if q:
+                    blob = " ".join([
+                        r["display_name"] or "",
+                        r["canonical_key"] or "",
+                        r["resource_type"] or "",
+                        r["inference_type"] or "",
+                        r["rationale"] or "",
+                        r["triggering_entities_json"] or "",
+                        r["domain"] or "",
+                    ]).lower()
+                    if q not in blob:
+                        continue
+                d = _implicit_canonical_row_to_dict(r)
+                d["sources"] = sources_by_ci.get(d["id"], [])
+                out_list.append(d)
+
+            _emit({"ok": True, "resources": out_list, "total": len(out_list)})
+            return
+
+        if op == "update_implicit_canonical_curation":
+            ci_id = int(payload["id"])
+            row = conn.execute("SELECT * FROM implicit_canonical_resources WHERE id = ?", (ci_id,)).fetchone()
+            if not row:
+                _emit({"error": "Implicit canonical resource not found.", "code": "not_found"}, 4)
+                return
+            cur_status = str(payload.get("curation_status") or "").strip()
+            if cur_status not in _VALID_IMPLICIT_CURATION:
+                _emit({"error": f"Invalid curation_status: {cur_status}", "code": "invalid_input"}, 2)
+                return
+            now_s = int(time.time())
+
+            def _do_upd_ci() -> None:
+                conn.execute(
+                    "UPDATE implicit_canonical_resources SET curation_status = ?, updated_at = ? WHERE id = ?",
+                    (cur_status, now_s, ci_id),
+                )
+                conn.execute(
+                    "UPDATE implicit_resources SET curation_status = ?, updated_at = ? WHERE canonical_implicit_id = ?",
+                    (cur_status, now_s, ci_id),
+                )
+
+            _with_retry(_do_upd_ci)
+            updated = conn.execute("SELECT * FROM implicit_canonical_resources WHERE id = ?", (ci_id,)).fetchone()
+            _emit({"ok": True, "resource": _implicit_canonical_row_to_dict(updated) if updated else {}})
+            return
+
+        # -----------------------------------------------------------------
+        # Stage 2D: Unified Resource Classification Lab operations
+        # -----------------------------------------------------------------
+        def _build_classification_bundle(sid: int) -> dict[str, Any] | None:
+            src_row = conn.execute(
+                """SELECT s.id AS source_id, s.capture_id, s.platform, s.source_type,
+                          s.original_input, s.normalized_url, s.linked_shortcode,
+                          c.title AS capture_title, c.original_filename AS capture_original_filename,
+                          cu.brief_summary AS cu_brief_summary, cu.topics_json AS cu_topics_json,
+                          cu.keywords_json AS cu_keywords_json, cu.insights_json AS cu_insights_json,
+                          rcr.id AS rcr_id, rcr.status AS rcr_status, rcr.input_hash AS rcr_input_hash,
+                          rcr.total_classified AS rcr_total_classified, rcr.classified_at AS rcr_classified_at
+                   FROM sources s
+                   JOIN captures c ON c.id = s.capture_id
+                   LEFT JOIN content_understanding cu ON cu.source_id = s.id
+                   LEFT JOIN resource_classification_runs rcr ON rcr.source_id = s.id
+                   WHERE s.id = ?""",
+                (sid,),
+            ).fetchone()
+            if not src_row:
+                return None
+
+            cu_topics_raw = _safe_json_loads(src_row["cu_topics_json"], [])
+            cu_keywords_raw = _safe_json_loads(src_row["cu_keywords_json"], [])
+            cu_insights = _safe_json_loads(src_row["cu_insights_json"], {}) or {}
+            cu_topics = [
+                str(t.get("topic") if isinstance(t, dict) else t).strip()
+                for t in (cu_topics_raw if isinstance(cu_topics_raw, list) else [])
+                if (isinstance(t, dict) and t.get("topic")) or (isinstance(t, str) and t.strip())
+            ]
+            cu_keywords = [
+                str(k.get("term") if isinstance(k, dict) else k).strip()
+                for k in (cu_keywords_raw if isinstance(cu_keywords_raw, list) else [])
+                if (isinstance(k, dict) and k.get("term")) or (isinstance(k, str) and k.strip())
+            ]
+            cu_cat = cu_insights.get("content_category") if isinstance(cu_insights, dict) else None
+
+            exp_rows = conn.execute(
+                """SELECT id, source_id, capture_id, canonical_key, resource_type, display_name,
+                          canonical_url, domain, extraction_method, confidence, signals_json
+                   FROM explicit_resources
+                   WHERE source_id = ?
+                   ORDER BY confidence DESC, id ASC""",
+                (sid,),
+            ).fetchall()
+            explicit_items = [
+                {
+                    "origin_kind": "explicit",
+                    "origin_record_id": int(er["id"]),
+                    "source_id": sid,
+                    "capture_id": int(er["capture_id"]),
+                    "canonical_key": er["canonical_key"],
+                    "display_name": er["display_name"],
+                    "prior_type": er["resource_type"],
+                    "canonical_url": er["canonical_url"],
+                    "domain": er["domain"],
+                    "prior_confidence": float(er["confidence"] or 0.75),
+                    "signals": _safe_json_loads(er["signals_json"], []),
+                    "inference_type": None,
+                    "rationale": None,
+                    "triggering_entities": [],
+                    "extraction_method": er["extraction_method"],
+                    "source_platform": src_row["platform"],
+                    "source_type": src_row["source_type"],
+                    "source_title": src_row["capture_title"],
+                    "context_topics": cu_topics,
+                    "context_keywords": cu_keywords,
+                    "context_summary": src_row["cu_brief_summary"],
+                }
+                for er in exp_rows
+            ]
+
+            imp_rows = conn.execute(
+                """SELECT id, source_id, capture_id, canonical_implicit_id, canonical_key, display_name,
+                          resource_type, inference_type, canonical_url, domain, confidence,
+                          rationale, triggering_entities_json, signals_json
+                   FROM implicit_resources
+                   WHERE source_id = ?
+                   ORDER BY confidence DESC, id ASC""",
+                (sid,),
+            ).fetchall()
+            implicit_items = [
+                {
+                    "origin_kind": "implicit",
+                    "origin_record_id": int(ir["canonical_implicit_id"] or ir["id"]),
+                    "source_id": sid,
+                    "capture_id": int(ir["capture_id"]),
+                    "canonical_key": ir["canonical_key"],
+                    "display_name": ir["display_name"],
+                    "prior_type": ir["resource_type"],
+                    "canonical_url": ir["canonical_url"],
+                    "domain": ir["domain"],
+                    "prior_confidence": float(ir["confidence"] or 0.75),
+                    "signals": _safe_json_loads(ir["signals_json"], []),
+                    "inference_type": ir["inference_type"],
+                    "rationale": ir["rationale"],
+                    "triggering_entities": _safe_json_loads(ir["triggering_entities_json"], []),
+                    "extraction_method": ir["inference_type"],
+                    "source_platform": src_row["platform"],
+                    "source_type": src_row["source_type"],
+                    "source_title": src_row["capture_title"],
+                    "context_topics": cu_topics,
+                    "context_keywords": cu_keywords,
+                    "context_summary": src_row["cu_brief_summary"],
+                }
+                for ir in imp_rows
+            ]
+
+            prev = None
+            if src_row["rcr_id"] is not None:
+                prev = {
+                    "status": src_row["rcr_status"],
+                    "input_hash": src_row["rcr_input_hash"],
+                    "total_classified": int(src_row["rcr_total_classified"] or 0),
+                    "classified_at": int(src_row["rcr_classified_at"]) if src_row["rcr_classified_at"] is not None else None,
+                }
+
+            return {
+                "bundle": {
+                    "source_id": sid,
+                    "capture_id": int(src_row["capture_id"]),
+                    "platform": src_row["platform"],
+                    "source_type": src_row["source_type"],
+                    "original_input": src_row["original_input"],
+                    "capture_title": src_row["capture_title"],
+                    "capture_original_filename": src_row["capture_original_filename"],
+                    "normalized_url": src_row["normalized_url"],
+                    "linked_shortcode": src_row["linked_shortcode"],
+                    "cu_category": cu_cat,
+                    "cu_brief_summary": src_row["cu_brief_summary"],
+                    "cu_topics": cu_topics,
+                    "cu_keywords": cu_keywords,
+                    "explicit_items": explicit_items,
+                    "implicit_items": implicit_items,
+                },
+                "previous": prev,
+            }
+
+        if op == "list_sources_for_classification_lab":
+            mode = str(payload.get("mode") or "all").strip()
+            if mode == "pending":
+                sids = [
+                    int(r[0])
+                    for r in conn.execute(
+                        """SELECT s.id FROM sources s
+                           LEFT JOIN resource_classification_runs rcr ON rcr.source_id = s.id
+                           WHERE rcr.id IS NULL
+                           ORDER BY s.id ASC"""
+                    ).fetchall()
+                ]
+            else:
+                sids = [int(r[0]) for r in conn.execute("SELECT id FROM sources ORDER BY id ASC").fetchall()]
+            items_b = [b for b in (_build_classification_bundle(sid) for sid in sids) if b is not None]
+            _emit({"ok": True, "items": items_b})
+            return
+
+        if op == "get_source_for_classification_lab":
+            sid = int(payload["source_id"])
+            res_b = _build_classification_bundle(sid)
+            if not res_b:
+                _emit({"error": "Source record not found.", "code": "not_found"}, 4)
+                return
+            _emit({"ok": True, **res_b})
+            return
+
+        if op == "upsert_resource_classifications":
+            source_id = int(payload["source_id"])
+            src = conn.execute("SELECT id, capture_id FROM sources WHERE id = ?", (source_id,)).fetchone()
+            if not src:
+                _emit({"error": "Source record not found.", "code": "not_found"}, 4)
+                return
+            capture_id = int(src["capture_id"])
+            status = str(payload.get("status") or "no_resources").strip()
+            if status not in _VALID_CLS_RUN_STATUSES:
+                status = "no_resources"
+            now_s = int(time.time())
+            classified_at = int(payload["classified_at"]) if payload.get("classified_at") is not None else now_s
+            last_checked = int(payload.get("last_checked_at") or now_s)
+            classifications = payload.get("classifications") if isinstance(payload.get("classifications"), list) else []
+            type_counts = payload.get("type_counts") if isinstance(payload.get("type_counts"), dict) else {}
+            cat_counts = payload.get("category_counts") if isinstance(payload.get("category_counts"), dict) else {}
+            warnings = payload.get("warnings") if isinstance(payload.get("warnings"), list) else []
+
+            def _do_upsert_rc() -> None:
+                existing_run = conn.execute(
+                    "SELECT id, attempt_count FROM resource_classification_runs WHERE source_id = ?",
+                    (source_id,),
+                ).fetchone()
+                if existing_run:
+                    conn.execute(
+                        """UPDATE resource_classification_runs
+                           SET status = ?, input_hash = ?, explicit_count = ?, implicit_count = ?,
+                               total_classified = ?, model_used = ?, type_counts_json = ?,
+                               category_counts_json = ?, warnings_json = ?, processing_ms = ?,
+                               classified_at = ?, last_checked_at = ?, last_error = ?,
+                               preserved_previous = ?, attempt_count = ?
+                           WHERE source_id = ?""",
+                        (
+                            status,
+                            payload.get("input_hash"),
+                            int(payload.get("explicit_count") or 0),
+                            int(payload.get("implicit_count") or 0),
+                            int(payload.get("total_classified") or len(classifications)),
+                            payload.get("model_used"),
+                            json.dumps(type_counts),
+                            json.dumps(cat_counts),
+                            json.dumps(warnings),
+                            int(payload.get("processing_ms") or 0),
+                            classified_at,
+                            last_checked,
+                            payload.get("last_error"),
+                            1 if payload.get("preserved_previous") else 0,
+                            int(existing_run["attempt_count"] or 0) + 1,
+                            source_id,
+                        ),
+                    )
+                else:
+                    conn.execute(
+                        """INSERT INTO resource_classification_runs (
+                               source_id, capture_id, status, input_hash, explicit_count,
+                               implicit_count, total_classified, model_used, type_counts_json,
+                               category_counts_json, warnings_json, processing_ms, classified_at,
+                               last_checked_at, last_error, preserved_previous, attempt_count
+                           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
+                        (
+                            source_id,
+                            capture_id,
+                            status,
+                            payload.get("input_hash"),
+                            int(payload.get("explicit_count") or 0),
+                            int(payload.get("implicit_count") or 0),
+                            int(payload.get("total_classified") or len(classifications)),
+                            payload.get("model_used"),
+                            json.dumps(type_counts),
+                            json.dumps(cat_counts),
+                            json.dumps(warnings),
+                            int(payload.get("processing_ms") or 0),
+                            classified_at,
+                            last_checked,
+                            payload.get("last_error"),
+                            1 if payload.get("preserved_previous") else 0,
+                        ),
+                    )
+
+                if status != "failed":
+                    old_links = conn.execute(
+                        "SELECT classification_id FROM resource_classification_source_links WHERE source_id = ?",
+                        (source_id,),
+                    ).fetchall()
+                    touched_cls_ids = {int(r["classification_id"]) for r in old_links}
+                    conn.execute("DELETE FROM resource_classification_source_links WHERE source_id = ?", (source_id,))
+
+                    for cls_item in classifications:
+                        if not isinstance(cls_item, dict):
+                            continue
+                        origin_kind = str(cls_item.get("origin_kind") or "explicit").strip()
+                        if origin_kind not in ("explicit", "implicit"):
+                            origin_kind = "explicit"
+                        ckey = str(cls_item.get("canonical_key") or "").strip()
+                        if not ckey:
+                            continue
+                        dname = str(cls_item.get("display_name") or ckey).strip()
+                        curl = cls_item.get("canonical_url")
+                        dom = cls_item.get("domain")
+                        prior_type = str(cls_item.get("prior_type") or "website").strip()
+                        rtype = str(cls_item.get("resource_type") or "website").strip()
+                        cat = str(cls_item.get("category") or "Software Engineering").strip()
+                        subcat = str(cls_item.get("subcategory") or "General").strip()
+                        conf = float(cls_item.get("confidence") or 0.75)
+                        method = str(cls_item.get("classification_method") or "deterministic_plus_tldts").strip()
+                        det_score = float(cls_item.get("deterministic_score") or 0.0)
+                        sem_score = float(cls_item.get("semantic_score") or 0.0)
+                        sem_model = cls_item.get("semantic_model")
+                        evidence = cls_item.get("evidence") if isinstance(cls_item.get("evidence"), list) else []
+                        alts = cls_item.get("alternatives") if isinstance(cls_item.get("alternatives"), list) else []
+                        sigs = cls_item.get("signals") if isinstance(cls_item.get("signals"), list) else []
+                        triggers = cls_item.get("triggering_entities") if isinstance(cls_item.get("triggering_entities"), list) else []
+                        rat = cls_item.get("rationale")
+                        ihash = cls_item.get("input_hash")
+                        origin_rec_id = int(cls_item["origin_record_id"]) if cls_item.get("origin_record_id") is not None else None
+                        imp_canon_id = origin_rec_id if origin_kind == "implicit" else None
+
+                        existing_cls = conn.execute(
+                            "SELECT id, signals_json, triggering_entities_json, rationale FROM resource_classifications WHERE origin_kind = ? AND canonical_key = ?",
+                            (origin_kind, ckey),
+                        ).fetchone()
+                        if existing_cls:
+                            cls_id = int(existing_cls["id"])
+                            merged_sigs = list(dict.fromkeys([*_safe_json_loads(existing_cls["signals_json"], []), *[str(s) for s in sigs]]))
+                            merged_trigs = list(dict.fromkeys([*_safe_json_loads(existing_cls["triggering_entities_json"], []), *[str(t) for t in triggers]]))
+                            conn.execute(
+                                """UPDATE resource_classifications
+                                   SET display_name = ?, canonical_url = COALESCE(?, canonical_url),
+                                       domain = COALESCE(?, domain), prior_type = ?, resource_type = ?,
+                                       category = ?, subcategory = ?, confidence = ?,
+                                       classification_method = ?, deterministic_score = ?, semantic_score = ?,
+                                       semantic_model = ?, evidence_json = ?, alternatives_json = ?,
+                                       signals_json = ?, triggering_entities_json = ?,
+                                       rationale = COALESCE(?, rationale),
+                                       implicit_canonical_id = COALESCE(?, implicit_canonical_id),
+                                       input_hash = ?, updated_at = ?
+                                   WHERE id = ?""",
+                                (
+                                    dname,
+                                    curl,
+                                    dom,
+                                    prior_type,
+                                    rtype,
+                                    cat,
+                                    subcat,
+                                    round(conf, 3),
+                                    method,
+                                    round(det_score, 3),
+                                    round(sem_score, 3),
+                                    sem_model,
+                                    json.dumps(evidence[:12]),
+                                    json.dumps(alts[:4]),
+                                    json.dumps(merged_sigs[:15]),
+                                    json.dumps(merged_trigs[:25]),
+                                    rat,
+                                    imp_canon_id,
+                                    ihash,
+                                    now_s,
+                                    cls_id,
+                                ),
+                            )
+                        else:
+                            cur = conn.execute(
+                                """INSERT INTO resource_classifications (
+                                       origin_kind, canonical_key, display_name, canonical_url, domain,
+                                       prior_type, resource_type, category, subcategory, confidence,
+                                       classification_method, deterministic_score, semantic_score,
+                                       semantic_model, evidence_json, alternatives_json, signals_json,
+                                       triggering_entities_json, rationale, review_status,
+                                       source_count, primary_source_id, implicit_canonical_id,
+                                       input_hash, created_at, updated_at
+                                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'auto_classified', 1, ?, ?, ?, ?, ?)""",
+                                (
+                                    origin_kind,
+                                    ckey,
+                                    dname,
+                                    curl,
+                                    dom,
+                                    prior_type,
+                                    rtype,
+                                    cat,
+                                    subcat,
+                                    round(conf, 3),
+                                    method,
+                                    round(det_score, 3),
+                                    round(sem_score, 3),
+                                    sem_model,
+                                    json.dumps(evidence[:12]),
+                                    json.dumps(alts[:4]),
+                                    json.dumps([str(s) for s in sigs[:15]]),
+                                    json.dumps([str(t) for t in triggers[:25]]),
+                                    rat,
+                                    source_id,
+                                    imp_canon_id,
+                                    ihash,
+                                    now_s,
+                                    now_s,
+                                ),
+                            )
+                            cls_id = int(cur.lastrowid)
+
+                        conn.execute(
+                            """INSERT OR REPLACE INTO resource_classification_source_links (
+                                   classification_id, source_id, capture_id, origin_kind,
+                                   origin_record_id, created_at, updated_at
+                               ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                            (cls_id, source_id, capture_id, origin_kind, origin_rec_id, now_s, now_s),
+                        )
+                        touched_cls_ids.add(cls_id)
+
+                    for cid in touched_cls_ids:
+                        cnt_row = conn.execute(
+                            "SELECT COUNT(DISTINCT source_id) AS c, MIN(source_id) AS first_sid FROM resource_classification_source_links WHERE classification_id = ?",
+                            (cid,),
+                        ).fetchone()
+                        scount = int(cnt_row["c"] or 0) if cnt_row else 0
+                        if scount == 0:
+                            rcheck = conn.execute("SELECT review_status FROM resource_classifications WHERE id = ?", (cid,)).fetchone()
+                            if rcheck and (rcheck["review_status"] or "auto_classified") == "auto_classified":
+                                conn.execute("DELETE FROM resource_classifications WHERE id = ?", (cid,))
+                            else:
+                                conn.execute(
+                                    "UPDATE resource_classifications SET source_count = 0, primary_source_id = NULL, updated_at = ? WHERE id = ?",
+                                    (now_s, cid),
+                                )
+                        else:
+                            conn.execute(
+                                "UPDATE resource_classifications SET source_count = ?, primary_source_id = COALESCE(primary_source_id, ?), updated_at = ? WHERE id = ?",
+                                (scount, int(cnt_row["first_sid"]), now_s, cid),
+                            )
+
+            _with_retry(_do_upsert_rc)
+            run_row = conn.execute(
+                """SELECT rcr.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                          s.linked_shortcode, c.title AS capture_title,
+                          c.original_filename AS capture_original_filename
+                   FROM resource_classification_runs rcr
+                   JOIN sources s ON s.id = rcr.source_id
+                   JOIN captures c ON c.id = rcr.capture_id
+                   WHERE rcr.source_id = ?""",
+                (source_id,),
+            ).fetchone()
+            cls_rows = conn.execute(
+                """SELECT rc.*
+                   FROM resource_classification_source_links rcsl
+                   JOIN resource_classifications rc ON rc.id = rcsl.classification_id
+                   WHERE rcsl.source_id = ?
+                   ORDER BY rc.origin_kind ASC, rc.confidence DESC, rc.display_name ASC""",
+                (source_id,),
+            ).fetchall()
+            item_out = _classification_run_row_to_dict(run_row) if run_row else {}
+            item_out["classifications"] = [_classification_row_to_dict(cr) for cr in cls_rows]
+            _emit({"ok": True, "item": item_out})
+            return
+
+        if op == "list_classification_runs":
+            status_f = (payload.get("status") or "").strip()
+            origin_f = (payload.get("origin_kind") or "").strip()
+            rtype_f = (payload.get("resource_type") or "").strip()
+            cat_f = (payload.get("category") or "").strip()
+            q = (payload.get("q") or "").strip().lower()
+
+            rows = conn.execute(
+                """SELECT rcr.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                          s.linked_shortcode, c.title AS capture_title,
+                          c.original_filename AS capture_original_filename
+                   FROM resource_classification_runs rcr
+                   JOIN sources s ON s.id = rcr.source_id
+                   JOIN captures c ON c.id = rcr.capture_id
+                   ORDER BY rcr.source_id ASC"""
+            ).fetchall()
+
+            items_out: list[dict[str, Any]] = []
+            for r in rows:
+                sid = int(r["source_id"])
+                if status_f and r["status"] != status_f:
+                    continue
+                cls_rows = conn.execute(
+                    """SELECT rc.*
+                       FROM resource_classification_source_links rcsl
+                       JOIN resource_classifications rc ON rc.id = rcsl.classification_id
+                       WHERE rcsl.source_id = ?
+                       ORDER BY rc.origin_kind ASC, rc.confidence DESC, rc.display_name ASC""",
+                    (sid,),
+                ).fetchall()
+                cls_list = [_classification_row_to_dict(cr) for cr in cls_rows]
+                if origin_f and not any(c["origin_kind"] == origin_f for c in cls_list):
+                    continue
+                if rtype_f and not any(c["resource_type"] == rtype_f for c in cls_list):
+                    continue
+                if cat_f and not any(c["category"] == cat_f for c in cls_list):
+                    continue
+                if q:
+                    blob = " ".join([
+                        r["capture_title"] or "",
+                        r["original_input"] or "",
+                        r["platform"] or "",
+                        " ".join(c["display_name"] for c in cls_list),
+                        " ".join(c["category"] for c in cls_list),
+                        " ".join(c["subcategory"] for c in cls_list),
+                    ]).lower()
+                    if q not in blob:
+                        continue
+                d = _classification_run_row_to_dict(r)
+                d["classifications"] = cls_list
+                items_out.append(d)
+
+            all_cls_rows = conn.execute("SELECT * FROM resource_classifications").fetchall()
+            all_cls = [_classification_row_to_dict(cr) for cr in all_cls_rows]
+            total_sources = int(conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0])
+            total_runs = int(conn.execute("SELECT COUNT(*) FROM resource_classification_runs").fetchone()[0])
+            status_counts = dict(
+                conn.execute("SELECT status, COUNT(*) FROM resource_classification_runs GROUP BY status").fetchall()
+            )
+
+            by_origin: dict[str, int] = {}
+            by_type: dict[str, int] = {}
+            by_category: dict[str, int] = {}
+            by_subcategory: dict[str, int] = {}
+            by_method: dict[str, int] = {}
+            by_review: dict[str, int] = {}
+            conf_sum = 0.0
+            for c in all_cls:
+                by_origin[c["origin_kind"]] = by_origin.get(c["origin_kind"], 0) + 1
+                by_type[c["resource_type"]] = by_type.get(c["resource_type"], 0) + 1
+                by_category[c["category"]] = by_category.get(c["category"], 0) + 1
+                by_subcategory[c["subcategory"]] = by_subcategory.get(c["subcategory"], 0) + 1
+                by_method[c["classification_method"]] = by_method.get(c["classification_method"], 0) + 1
+                by_review[c["review_status"]] = by_review.get(c["review_status"], 0) + 1
+                conf_sum += float(c["confidence"] or 0)
+
+            avg_conf = round(conf_sum / len(all_cls), 3) if all_cls else 0.0
+            total_links = int(conn.execute("SELECT COUNT(*) FROM resource_classification_source_links").fetchone()[0])
+
+            def _sorted_counts(m: dict[str, int]) -> list[dict[str, Any]]:
+                return [{"name": k, "count": v} for k, v in sorted(m.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+            _emit({
+                "ok": True,
+                "items": items_out,
+                "total": len(items_out),
+                "summary": {
+                    "sources_total": total_sources,
+                    "sources_classified": total_runs,
+                    "sources_pending": max(0, total_sources - total_runs),
+                    "completed_count": int(status_counts.get("completed", 0)),
+                    "partial_count": int(status_counts.get("partial", 0)),
+                    "no_resources_count": int(status_counts.get("no_resources", 0)),
+                    "failed_count": int(status_counts.get("failed", 0)),
+                    "total_classified": len(all_cls),
+                    "explicit_classified": int(by_origin.get("explicit", 0)),
+                    "implicit_classified": int(by_origin.get("implicit", 0)),
+                    "total_source_links": total_links,
+                    "avg_confidence": avg_conf,
+                    "verified_count": int(by_review.get("verified", 0)),
+                    "overridden_count": int(by_review.get("overridden", 0)),
+                    "auto_classified_count": int(by_review.get("auto_classified", 0)),
+                    "by_origin": _sorted_counts(by_origin),
+                    "by_type": _sorted_counts(by_type),
+                    "by_category": _sorted_counts(by_category),
+                    "by_subcategory": _sorted_counts(by_subcategory),
+                    "by_method": _sorted_counts(by_method),
+                },
+            })
+            return
+
+        if op == "get_classification_run":
+            sid = int(payload["source_id"])
+            row = conn.execute(
+                """SELECT rcr.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                          s.linked_shortcode, c.title AS capture_title,
+                          c.original_filename AS capture_original_filename
+                   FROM resource_classification_runs rcr
+                   JOIN sources s ON s.id = rcr.source_id
+                   JOIN captures c ON c.id = rcr.capture_id
+                   WHERE rcr.source_id = ?""",
+                (sid,),
+            ).fetchone()
+            if not row:
+                _emit({"error": "Resource classification record not found.", "code": "not_found"}, 4)
+                return
+            cls_rows = conn.execute(
+                """SELECT rc.*
+                   FROM resource_classification_source_links rcsl
+                   JOIN resource_classifications rc ON rc.id = rcsl.classification_id
+                   WHERE rcsl.source_id = ?
+                   ORDER BY rc.origin_kind ASC, rc.confidence DESC, rc.display_name ASC""",
+                (sid,),
+            ).fetchall()
+            out = _classification_run_row_to_dict(row)
+            out["classifications"] = [_classification_row_to_dict(cr) for cr in cls_rows]
+            _emit({"ok": True, "item": out})
+            return
+
+        if op == "list_classified_resources":
+            origin_f = (payload.get("origin_kind") or "").strip()
+            rtype_f = (payload.get("resource_type") or "").strip()
+            cat_f = (payload.get("category") or "").strip()
+            subcat_f = (payload.get("subcategory") or "").strip()
+            method_f = (payload.get("method") or "").strip()
+            rev_f = (payload.get("review_status") or "").strip()
+            q = (payload.get("q") or "").strip().lower()
+
+            rows = conn.execute(
+                """SELECT * FROM resource_classifications
+                   ORDER BY (review_status = 'verified') DESC, source_count DESC, confidence DESC, display_name ASC
+                   LIMIT 500"""
+            ).fetchall()
+            link_rows = conn.execute(
+                """SELECT rcsl.classification_id, rcsl.source_id, rcsl.origin_kind,
+                          s.platform, s.source_type, s.linked_shortcode, c.title AS capture_title
+                   FROM resource_classification_source_links rcsl
+                   JOIN sources s ON s.id = rcsl.source_id
+                   JOIN captures c ON c.id = rcsl.capture_id"""
+            ).fetchall()
+            links_by_cid: dict[int, list[dict[str, Any]]] = {}
+            for lr in link_rows:
+                links_by_cid.setdefault(int(lr["classification_id"]), []).append({
+                    "source_id": int(lr["source_id"]),
+                    "origin_kind": lr["origin_kind"],
+                    "platform": lr["platform"],
+                    "source_type": lr["source_type"],
+                    "linked_shortcode": lr["linked_shortcode"],
+                    "capture_title": lr["capture_title"],
+                })
+
+            out_list: list[dict[str, Any]] = []
+            for r in rows:
+                item = _classification_row_to_dict(r)
+                if origin_f and item["origin_kind"] != origin_f:
+                    continue
+                if rtype_f and item["resource_type"] != rtype_f:
+                    continue
+                if cat_f and item["category"] != cat_f:
+                    continue
+                if subcat_f and item["subcategory"] != subcat_f:
+                    continue
+                if method_f and item["classification_method"] != method_f:
+                    continue
+                if rev_f and item["review_status"] != rev_f:
+                    continue
+                if q:
+                    blob = " ".join([
+                        item["display_name"] or "",
+                        item["canonical_key"] or "",
+                        item["domain"] or "",
+                        item["resource_type"] or "",
+                        item["category"] or "",
+                        item["subcategory"] or "",
+                        item["rationale"] or "",
+                    ]).lower()
+                    if q not in blob:
+                        continue
+                item["sources"] = links_by_cid.get(item["id"], [])
+                out_list.append(item)
+
+            _emit({"ok": True, "resources": out_list, "total": len(out_list)})
+            return
+
+        if op == "update_classified_resource":
+            cid = int(payload["id"])
+            row = conn.execute("SELECT * FROM resource_classifications WHERE id = ?", (cid,)).fetchone()
+            if not row:
+                _emit({"error": "Classified resource not found.", "code": "not_found"}, 4)
+                return
+            action = str(payload.get("action") or "").strip().lower()
+            now_s = int(time.time())
+            if action == "verify":
+                def _do_ver() -> None:
+                    conn.execute(
+                        "UPDATE resource_classifications SET review_status = 'verified', updated_at = ? WHERE id = ?",
+                        (now_s, cid),
+                    )
+                _with_retry(_do_ver)
+            elif action == "reset":
+                def _do_rst() -> None:
+                    conn.execute(
+                        """UPDATE resource_classifications
+                           SET review_status = 'auto_classified',
+                               override_type = NULL,
+                               override_category = NULL,
+                               override_subcategory = NULL,
+                               override_note = NULL,
+                               updated_at = ?
+                           WHERE id = ?""",
+                        (now_s, cid),
+                    )
+                _with_retry(_do_rst)
+            elif action == "override":
+                o_type = (str(payload.get("resource_type") or "").strip() or row["resource_type"])
+                o_cat = (str(payload.get("category") or "").strip() or row["category"])
+                o_sub = (str(payload.get("subcategory") or "").strip() or row["subcategory"])
+                o_note = str(payload.get("note") or "").strip()[:300] or None
+                def _do_ovr() -> None:
+                    conn.execute(
+                        """UPDATE resource_classifications
+                           SET review_status = 'overridden',
+                               override_type = ?,
+                               override_category = ?,
+                               override_subcategory = ?,
+                               override_note = ?,
+                               updated_at = ?
+                           WHERE id = ?""",
+                        (o_type, o_cat, o_sub, o_note, now_s, cid),
+                    )
+                _with_retry(_do_ovr)
+            else:
+                _emit({"error": f"Invalid classification action: {action}", "code": "invalid_input"}, 2)
+                return
+
+            updated = conn.execute("SELECT * FROM resource_classifications WHERE id = ?", (cid,)).fetchone()
+            _emit({"ok": True, "resource": _classification_row_to_dict(updated) if updated else {}})
+            return
+
+        # -----------------------------------------------------------------
+        # Stage 2E: Central Resource Registry Lab operations
+        # -----------------------------------------------------------------
+        if op == "get_registry_sync_inputs":
+            cls_rows = conn.execute(
+                "SELECT * FROM resource_classifications ORDER BY origin_kind ASC, id ASC"
+            ).fetchall()
+            link_rows = conn.execute(
+                "SELECT classification_id, source_id, capture_id, origin_kind, origin_record_id FROM resource_classification_source_links"
+            ).fetchall()
+            links_by_cid: dict[int, list[dict[str, Any]]] = {}
+            for lr in link_rows:
+                links_by_cid.setdefault(int(lr["classification_id"]), []).append({
+                    "source_id": int(lr["source_id"]),
+                    "capture_id": int(lr["capture_id"]),
+                    "origin_kind": lr["origin_kind"],
+                    "origin_record_id": int(lr["origin_record_id"]) if lr["origin_record_id"] is not None else None,
+                })
+
+            classifications_out: list[dict[str, Any]] = []
+            for r in cls_rows:
+                cd = _classification_row_to_dict(r)
+                cd["source_links"] = links_by_cid.get(cd["id"], [])
+                classifications_out.append({
+                    "id": cd["id"],
+                    "origin_kind": cd["origin_kind"],
+                    "canonical_key": cd["canonical_key"],
+                    "display_name": cd["display_name"],
+                    "canonical_url": cd["canonical_url"],
+                    "domain": cd["domain"],
+                    "prior_type": cd["prior_type"],
+                    "resource_type": cd["resource_type"],
+                    "category": cd["category"],
+                    "subcategory": cd["subcategory"],
+                    "confidence": cd["confidence"],
+                    "classification_method": cd["classification_method"],
+                    "signals": cd["signals"],
+                    "triggering_entities": cd["triggering_entities"],
+                    "evidence": cd["evidence"],
+                    "alternatives": cd["alternatives"],
+                    "rationale": cd["rationale"],
+                    "review_status": cd["review_status"],
+                    "source_count": cd["source_count"],
+                    "primary_source_id": cd["primary_source_id"],
+                    "implicit_canonical_id": cd["implicit_canonical_id"],
+                    "source_links": cd["source_links"],
+                })
+
+            ent_rows = conn.execute(
+                "SELECT * FROM canonical_entities WHERE merged_into_id IS NULL ORDER BY id ASC"
+            ).fetchall()
+            entities_out = [_canonical_entity_row_to_dict(er) for er in ent_rows]
+
+            exp_count = int(conn.execute("SELECT COUNT(*) FROM explicit_resources").fetchone()[0])
+            imp_count = int(conn.execute("SELECT COUNT(*) FROM implicit_resources").fetchone()[0])
+
+            mm_rows = conn.execute(
+                """SELECT target_key, source_key, reason, moved_snapshot_json
+                   FROM central_resource_merges
+                   WHERE merge_kind = 'manual_merge' AND status = 'active'
+                   ORDER BY id ASC"""
+            ).fetchall()
+            manual_merges_out: list[dict[str, Any]] = []
+            for mr in mm_rows:
+                manual_merges_out.append({
+                    "source_key": mr["source_key"],
+                    "target_key": mr["target_key"],
+                    "reason": mr["reason"],
+                })
+                snap = _safe_json_loads(mr["moved_snapshot_json"], {})
+                for pk in (snap.get("prior_canonical_keys") or []):
+                    manual_merges_out.append({
+                        "source_key": str(pk),
+                        "target_key": mr["target_key"],
+                        "reason": mr["reason"],
+                    })
+
+            cur_rows = conn.execute(
+                "SELECT registry_key, curation_status FROM central_resources WHERE merged_into_id IS NULL AND curation_status != 'active'"
+            ).fetchall()
+            preserved_curations = [
+                {"registry_key": cr["registry_key"], "curation_status": cr["curation_status"]}
+                for cr in cur_rows
+            ]
+
+            dismissed_rows = conn.execute(
+                "SELECT left_key, right_key FROM central_registry_merge_candidates WHERE status = 'dismissed'"
+            ).fetchall()
+            dismissed_pairs = [
+                f"{dr['left_key']}::{dr['right_key']}" for dr in dismissed_rows
+            ]
+
+            last_run = conn.execute(
+                "SELECT input_hash FROM central_registry_runs ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+
+            _emit({
+                "ok": True,
+                "inputs": {
+                    "classifications": classifications_out,
+                    "canonical_entities": entities_out,
+                    "explicit_count": exp_count,
+                    "implicit_count": imp_count,
+                    "manual_merges": manual_merges_out,
+                    "dismissed_candidate_pairs": dismissed_pairs,
+                    "preserved_curations": preserved_curations,
+                    "last_run_input_hash": last_run["input_hash"] if last_run else None,
+                },
+            })
+            return
+
+        if op == "upsert_central_registry":
+            now_s = int(time.time())
+            trigger = str(payload.get("trigger") or "manual").strip()[:32]
+            status = str(payload.get("status") or "completed").strip()
+            input_hash = str(payload.get("input_hash") or "").strip()
+            resources = payload.get("resources") if isinstance(payload.get("resources"), list) else []
+            auto_merges = payload.get("auto_merges") if isinstance(payload.get("auto_merges"), list) else []
+            merge_candidates = payload.get("merge_candidates") if isinstance(payload.get("merge_candidates"), list) else []
+            warnings = payload.get("warnings") if isinstance(payload.get("warnings"), list) else []
+
+            def _do_upsert_registry() -> int:
+                # Preserve dismissed candidate keys + active manual merge logs before replacing active registry snapshot
+                dismissed_rows = conn.execute(
+                    "SELECT left_key, right_key FROM central_registry_merge_candidates WHERE status = 'dismissed'"
+                ).fetchall()
+                dismissed_set = {(r["left_key"], r["right_key"]) for r in dismissed_rows}
+
+                # Clear generated pipeline central registry children & rebuild cleanly (preserving manual/imported resources & active manual_merge audit rows)
+                conn.execute("DELETE FROM central_registry_merge_candidates")
+                conn.execute("DELETE FROM central_resource_entity_links WHERE registry_id IN (SELECT id FROM central_resources WHERE created_by = 'pipeline')")
+                conn.execute("DELETE FROM central_resource_source_links WHERE registry_id IN (SELECT id FROM central_resources WHERE created_by = 'pipeline')")
+                conn.execute("DELETE FROM central_resource_aliases WHERE registry_id IN (SELECT id FROM central_resources WHERE created_by = 'pipeline')")
+                conn.execute("DELETE FROM central_resource_merges WHERE merge_kind = 'auto_dedup'")
+                conn.execute("DELETE FROM central_resources WHERE created_by = 'pipeline'")
+
+                key_to_id: dict[str, int] = {}
+                for res in resources:
+                    if not isinstance(res, dict):
+                        continue
+                    rkey = str(res.get("registry_key") or "").strip()
+                    cname = str(res.get("canonical_name") or "").strip()
+                    if not rkey or not cname:
+                        continue
+                    cur_status = str(res.get("curation_status") or "active").strip()
+                    if cur_status not in _VALID_REG_CURATION_STATUSES:
+                        cur_status = "active"
+                    src_links = res.get("source_links") if isinstance(res.get("source_links"), list) else []
+                    aliases = res.get("aliases") if isinstance(res.get("aliases"), list) else []
+                    ent_links = res.get("entity_links") if isinstance(res.get("entity_links"), list) else []
+                    distinct_sources = len({int(sl.get("source_id") or 0) for sl in src_links if sl.get("source_id")})
+
+                    cur = conn.execute(
+                        """INSERT INTO central_resources (
+                               registry_key, canonical_name, canonical_url, normalized_url, domain,
+                               resource_type, category, subcategory, origin_scope, confidence,
+                               source_count, alias_count, entity_count, explicit_count, implicit_count,
+                               classification_count, evidence_summary_json, signals_json, curation_status,
+                               merged_into_id, primary_classification_id, implicit_canonical_id,
+                               input_hash, created_at, updated_at
+                           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)""",
+                        (
+                            rkey,
+                            cname,
+                            res.get("canonical_url"),
+                            res.get("normalized_url"),
+                            res.get("domain"),
+                            str(res.get("resource_type") or "website"),
+                            str(res.get("category") or "Software Engineering"),
+                            str(res.get("subcategory") or "General"),
+                            str(res.get("origin_scope") or "explicit"),
+                            round(float(res.get("confidence") or 0.75), 3),
+                            distinct_sources,
+                            len(aliases),
+                            len(ent_links),
+                            int(res.get("explicit_count") or 0),
+                            int(res.get("implicit_count") or 0),
+                            int(res.get("classification_count") or 1),
+                            json.dumps(res.get("evidence_summary") or {}),
+                            json.dumps(res.get("signals") or []),
+                            cur_status,
+                            int(res["primary_classification_id"]) if res.get("primary_classification_id") is not None else None,
+                            int(res["implicit_canonical_id"]) if res.get("implicit_canonical_id") is not None else None,
+                            input_hash,
+                            now_s,
+                            now_s,
+                        ),
+                    )
+                    rid = int(cur.lastrowid)
+                    key_to_id[rkey] = rid
+
+                    for al in aliases:
+                        if not isinstance(al, dict):
+                            continue
+                        ak = str(al.get("alias_kind") or "name").strip()
+                        av = str(al.get("alias_value") or "").strip()
+                        nv = str(al.get("normalized_value") or av.lower()).strip()
+                        if not av or not nv:
+                            continue
+                        conn.execute(
+                            """INSERT OR IGNORE INTO central_resource_aliases (
+                                   registry_id, alias_kind, alias_value, normalized_value,
+                                   stage_origin, is_primary, classification_id, created_at
+                               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                            (
+                                rid,
+                                ak,
+                                av,
+                                nv,
+                                str(al.get("stage_origin") or "2d_classification"),
+                                1 if al.get("is_primary") else 0,
+                                int(al["classification_id"]) if al.get("classification_id") is not None else None,
+                                now_s,
+                            ),
+                        )
+
+                    for sl in src_links:
+                        if not isinstance(sl, dict) or not sl.get("source_id") or not sl.get("capture_id"):
+                            continue
+                        conn.execute(
+                            """INSERT OR IGNORE INTO central_resource_source_links (
+                                   registry_id, source_id, capture_id, stage_origin,
+                                   origin_record_id, confidence, created_at
+                               ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                            (
+                                rid,
+                                int(sl["source_id"]),
+                                int(sl["capture_id"]),
+                                str(sl.get("stage_origin") or "2a_explicit"),
+                                int(sl["origin_record_id"]) if sl.get("origin_record_id") is not None else None,
+                                round(float(sl.get("confidence") or 0.75), 3),
+                                now_s,
+                            ),
+                        )
+
+                    for el in ent_links:
+                        if not isinstance(el, dict) or not el.get("canonical_entity_id"):
+                            continue
+                        conn.execute(
+                            """INSERT OR IGNORE INTO central_resource_entity_links (
+                                   registry_id, canonical_entity_id, match_reason, similarity, created_at
+                               ) VALUES (?, ?, ?, ?, ?)""",
+                            (
+                                rid,
+                                int(el["canonical_entity_id"]),
+                                str(el.get("match_reason") or "exact_name"),
+                                round(float(el.get("similarity") or 1.0), 3),
+                                now_s,
+                            ),
+                        )
+
+                # Refresh target_registry_id pointers for any preserved manual merges
+                conn.execute("UPDATE central_resource_merges SET target_registry_id = NULL WHERE merge_kind = 'manual_merge'")
+                for rkey, rid in key_to_id.items():
+                    conn.execute(
+                        "UPDATE central_resource_merges SET target_registry_id = ? WHERE target_key = ? AND merge_kind = 'manual_merge'",
+                        (rid, rkey),
+                    )
+
+                for am in auto_merges:
+                    if not isinstance(am, dict):
+                        continue
+                    tkey = str(am.get("target_key") or "").strip()
+                    skey = str(am.get("source_key") or "").strip()
+                    if not tkey or not skey:
+                        continue
+                    conn.execute(
+                        """INSERT INTO central_resource_merges (
+                               merge_kind, target_registry_id, target_key, target_name,
+                               source_registry_id, source_key, source_name, similarity,
+                               reason, status, moved_snapshot_json, created_at
+                           ) VALUES ('auto_dedup', ?, ?, ?, NULL, ?, ?, ?, ?, 'active', NULL, ?)""",
+                        (
+                            key_to_id.get(tkey),
+                            tkey,
+                            str(am.get("target_name") or tkey),
+                            skey,
+                            str(am.get("source_name") or skey),
+                            round(float(am.get("similarity") or 1.0), 3),
+                            str(am.get("reason") or "auto_dedup"),
+                            now_s,
+                        ),
+                    )
+
+                for mc in merge_candidates:
+                    if not isinstance(mc, dict):
+                        continue
+                    lk = str(mc.get("left_key") or "").strip()
+                    rk = str(mc.get("right_key") or "").strip()
+                    lid = key_to_id.get(lk)
+                    rid_c = key_to_id.get(rk)
+                    if not lid or not rid_c or lid == rid_c:
+                        continue
+                    a_id, b_id = (lid, rid_c) if lid < rid_c else (rid_c, lid)
+                    a_key, b_key = (lk, rk) if lid < rid_c else (rk, lk)
+                    c_status = "dismissed" if ((lk, rk) in dismissed_set or (rk, lk) in dismissed_set) else "pending"
+                    conn.execute(
+                        """INSERT OR IGNORE INTO central_registry_merge_candidates (
+                               left_registry_id, right_registry_id, left_key, right_key,
+                               similarity, reason, shared_signals_json, status, created_at
+                           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (
+                            a_id,
+                            b_id,
+                            a_key,
+                            b_key,
+                            round(float(mc.get("similarity") or 0.7), 3),
+                            str(mc.get("reason") or "fuzzy_match"),
+                            json.dumps(mc.get("shared_signals") or []),
+                            c_status,
+                            now_s,
+                        ),
+                    )
+
+                run_cur = conn.execute(
+                    """INSERT INTO central_registry_runs (
+                           input_hash, trigger, status, input_classifications_count,
+                           input_explicit_count, input_implicit_count, input_entities_count,
+                           canonical_count, hybrid_count, aliases_collapsed, entity_links_count,
+                           source_links_count, merge_candidates_count, auto_merges_count,
+                           manual_merges_preserved, warnings_json, processing_ms, created_at
+                       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        input_hash,
+                        trigger,
+                        status,
+                        int(payload.get("input_classifications_count") or 0),
+                        int(payload.get("input_explicit_count") or 0),
+                        int(payload.get("input_implicit_count") or 0),
+                        int(payload.get("input_entities_count") or 0),
+                        int(payload.get("canonical_count") or len(key_to_id)),
+                        int(payload.get("hybrid_count") or 0),
+                        int(payload.get("aliases_collapsed") or 0),
+                        int(payload.get("entity_links_count") or 0),
+                        int(payload.get("source_links_count") or 0),
+                        int(payload.get("merge_candidates_count") or 0),
+                        int(payload.get("auto_merges_count") or 0),
+                        int(payload.get("manual_merges_preserved") or 0),
+                        json.dumps(warnings),
+                        int(payload.get("processing_ms") or 0),
+                        now_s,
+                    ),
+                )
+                return int(run_cur.lastrowid)
+
+            run_id = _with_retry(_do_upsert_registry)
+            run_row = conn.execute("SELECT * FROM central_registry_runs WHERE id = ?", (run_id,)).fetchone()
+            _emit({"ok": True, "run": _central_run_row_to_dict(run_row) if run_row else None})
+            return
+
+        if op == "list_central_registry":
+            scope_f = (payload.get("origin_scope") or "").strip()
+            rtype_f = (payload.get("resource_type") or "").strip()
+            cat_f = (payload.get("category") or "").strip()
+            cur_f = (payload.get("curation_status") or "").strip()
+            entity_only = bool(payload.get("entity_linked_only"))
+            multi_only = bool(payload.get("multi_source_only"))
+            q = (payload.get("q") or "").strip().lower()
+
+            all_active_rows = conn.execute(
+                """SELECT * FROM central_resources
+                   WHERE merged_into_id IS NULL
+                   ORDER BY (curation_status = 'verified') DESC, source_count DESC, confidence DESC, canonical_name ASC"""
+            ).fetchall()
+
+            hydrated_all = [_fetch_central_resource_hydrated(conn, r) for r in all_active_rows]
+
+            filtered: list[dict[str, Any]] = []
+            for item in hydrated_all:
+                if scope_f and item["origin_scope"] != scope_f:
+                    continue
+                if rtype_f and item["resource_type"] != rtype_f:
+                    continue
+                if cat_f and item["category"] != cat_f:
+                    continue
+                if cur_f and item["curation_status"] != cur_f:
+                    continue
+                if entity_only and item["entity_count"] <= 0:
+                    continue
+                if multi_only and item["source_count"] < 2:
+                    continue
+                if q:
+                    blob = " ".join([
+                        item["canonical_name"] or "",
+                        item["registry_key"] or "",
+                        item["domain"] or "",
+                        item["canonical_url"] or "",
+                        item["resource_type"] or "",
+                        item["category"] or "",
+                        item["subcategory"] or "",
+                        " ".join(a["alias_value"] for a in item.get("aliases", [])),
+                        " ".join(e["canonical_name"] for e in item.get("entity_links", [])),
+                    ]).lower()
+                    if q not in blob:
+                        continue
+                filtered.append(item)
+
+            by_scope: dict[str, int] = {}
+            by_type: dict[str, int] = {}
+            by_category: dict[str, int] = {}
+            verified_cnt = 0
+            archived_cnt = 0
+            multi_src_cnt = 0
+            entity_linked_res_cnt = 0
+            conf_sum = 0.0
+            for item in hydrated_all:
+                by_scope[item["origin_scope"]] = by_scope.get(item["origin_scope"], 0) + 1
+                by_type[item["resource_type"]] = by_type.get(item["resource_type"], 0) + 1
+                by_category[item["category"]] = by_category.get(item["category"], 0) + 1
+                if item["curation_status"] == "verified":
+                    verified_cnt += 1
+                elif item["curation_status"] == "archived":
+                    archived_cnt += 1
+                if item["source_count"] >= 2:
+                    multi_src_cnt += 1
+                if item["entity_count"] > 0:
+                    entity_linked_res_cnt += 1
+                conf_sum += float(item["confidence"] or 0)
+
+            total_aliases = int(conn.execute("SELECT COUNT(*) FROM central_resource_aliases").fetchone()[0])
+            total_src_links = int(conn.execute("SELECT COUNT(*) FROM central_resource_source_links").fetchone()[0])
+            total_ent_links = int(conn.execute("SELECT COUNT(*) FROM central_resource_entity_links").fetchone()[0])
+            aliases_collapsed = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM central_resource_merges WHERE merge_kind IN ('auto_dedup', 'manual_merge') AND status = 'active'"
+                ).fetchone()[0]
+            )
+            cls_total = int(conn.execute("SELECT COUNT(*) FROM resource_classifications").fetchone()[0])
+
+            cand_rows = conn.execute(
+                """SELECT mc.*,
+                          lr.canonical_name AS left_name, lr.resource_type AS left_type, lr.category AS left_category,
+                          lr.domain AS left_domain, lr.origin_scope AS left_scope, lr.source_count AS left_sources,
+                          rr.canonical_name AS right_name, rr.resource_type AS right_type, rr.category AS right_category,
+                          rr.domain AS right_domain, rr.origin_scope AS right_scope, rr.source_count AS right_sources
+                   FROM central_registry_merge_candidates mc
+                   JOIN central_resources lr ON lr.id = mc.left_registry_id
+                   JOIN central_resources rr ON rr.id = mc.right_registry_id
+                   WHERE lr.merged_into_id IS NULL AND rr.merged_into_id IS NULL
+                   ORDER BY (mc.status = 'pending') DESC, mc.similarity DESC, mc.id ASC"""
+            ).fetchall()
+            merge_candidates = [
+                {
+                    "id": int(cr["id"]),
+                    "left_registry_id": int(cr["left_registry_id"]),
+                    "right_registry_id": int(cr["right_registry_id"]),
+                    "left_key": cr["left_key"],
+                    "right_key": cr["right_key"],
+                    "left_name": cr["left_name"],
+                    "right_name": cr["right_name"],
+                    "left_type": cr["left_type"],
+                    "right_type": cr["right_type"],
+                    "left_category": cr["left_category"],
+                    "right_category": cr["right_category"],
+                    "left_domain": cr["left_domain"],
+                    "right_domain": cr["right_domain"],
+                    "left_scope": cr["left_scope"],
+                    "right_scope": cr["right_scope"],
+                    "left_sources": int(cr["left_sources"] or 0),
+                    "right_sources": int(cr["right_sources"] or 0),
+                    "similarity": float(cr["similarity"] or 0),
+                    "reason": cr["reason"],
+                    "shared_signals": _safe_json_loads(cr["shared_signals_json"], []),
+                    "status": cr["status"],
+                }
+                for cr in cand_rows
+            ]
+            pending_cands = sum(1 for c in merge_candidates if c["status"] == "pending")
+
+            merge_log_rows = conn.execute(
+                "SELECT * FROM central_resource_merges ORDER BY id DESC LIMIT 120"
+            ).fetchall()
+            merge_logs = [
+                {
+                    "id": int(mr["id"]),
+                    "merge_kind": mr["merge_kind"],
+                    "target_registry_id": int(mr["target_registry_id"]) if mr["target_registry_id"] is not None else None,
+                    "target_key": mr["target_key"],
+                    "target_name": mr["target_name"],
+                    "source_registry_id": int(mr["source_registry_id"]) if mr["source_registry_id"] is not None else None,
+                    "source_key": mr["source_key"],
+                    "source_name": mr["source_name"],
+                    "similarity": float(mr["similarity"] or 0),
+                    "reason": mr["reason"],
+                    "status": mr["status"],
+                    "created_at": int(mr["created_at"]),
+                }
+                for mr in merge_log_rows
+            ]
+
+            run_rows = conn.execute(
+                "SELECT * FROM central_registry_runs ORDER BY id DESC LIMIT 20"
+            ).fetchall()
+            runs_out = [_central_run_row_to_dict(rr) for rr in run_rows]
+
+            def _sorted_kv(d: dict[str, int]) -> list[dict[str, Any]]:
+                return [{"name": k, "count": v} for k, v in sorted(d.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+            _emit({
+                "ok": True,
+                "items": filtered,
+                "total": len(filtered),
+                "runs": runs_out,
+                "merge_candidates": merge_candidates,
+                "merge_logs": merge_logs,
+                "summary": {
+                    "total_canonical": len(hydrated_all),
+                    "input_classifications": cls_total,
+                    "explicit_only": int(by_scope.get("explicit", 0)),
+                    "implicit_only": int(by_scope.get("implicit", 0)),
+                    "hybrid_count": int(by_scope.get("hybrid", 0)),
+                    "verified_count": verified_cnt,
+                    "archived_count": archived_cnt,
+                    "total_aliases": total_aliases,
+                    "aliases_collapsed": aliases_collapsed,
+                    "total_source_links": total_src_links,
+                    "multi_source_count": multi_src_cnt,
+                    "total_entity_links": total_ent_links,
+                    "entity_linked_resources": entity_linked_res_cnt,
+                    "pending_merge_candidates": pending_cands,
+                    "total_merges": len(merge_logs),
+                    "avg_confidence": round(conf_sum / len(hydrated_all), 3) if hydrated_all else 0.0,
+                    "last_synced_at": runs_out[0]["created_at"] if runs_out else None,
+                    "by_origin_scope": _sorted_kv(by_scope),
+                    "by_type": _sorted_kv(by_type),
+                    "by_category": _sorted_kv(by_category),
+                },
+            })
+            return
+
+        if op == "get_central_registry_item":
+            rid = int(payload["id"])
+            row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+            if not row:
+                _emit({"error": "Central registry resource not found.", "code": "not_found"}, 4)
+                return
+            _emit({"ok": True, "item": _fetch_central_resource_hydrated(conn, row)})
+            return
+
+        if op == "update_central_registry_status":
+            rid = int(payload["id"])
+            row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+            if not row:
+                _emit({"error": "Central registry resource not found.", "code": "not_found"}, 4)
+                return
+            cur_status = str(payload.get("curation_status") or "").strip().lower()
+            if cur_status and cur_status not in _VALID_REG_CURATION_STATUSES:
+                _emit({"error": f"Invalid curation_status: {cur_status}", "code": "invalid_input"}, 2)
+                return
+            new_name = str(payload.get("canonical_name") or "").strip()[:180]
+            new_cat = str(payload.get("category") or "").strip()[:100]
+            new_type = str(payload.get("resource_type") or "").strip()[:60]
+            now_s = int(time.time())
+
+            def _do_upd_reg() -> None:
+                conn.execute(
+                    """UPDATE central_resources
+                       SET curation_status = COALESCE(NULLIF(?, ''), curation_status),
+                           canonical_name = COALESCE(NULLIF(?, ''), canonical_name),
+                           category = COALESCE(NULLIF(?, ''), category),
+                           resource_type = COALESCE(NULLIF(?, ''), resource_type),
+                           updated_at = ?
+                       WHERE id = ?""",
+                    (cur_status, new_name, new_cat, new_type, now_s, rid),
+                )
+
+            _with_retry(_do_upd_reg)
+            updated = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+            _emit({"ok": True, "item": _fetch_central_resource_hydrated(conn, updated) if updated else {}})
+            return
+
+        if op == "safe_merge_central_resources":
+            target_id = int(payload["target_id"])
+            raw_sources = payload.get("source_ids") if isinstance(payload.get("source_ids"), list) else []
+            source_ids = [int(x) for x in raw_sources if isinstance(x, (int, float)) or str(x).isdigit()]
+            source_ids = list(dict.fromkeys(sid for sid in source_ids if sid > 0))
+            reason = str(payload.get("reason") or "manual_safe_merge").strip()[:160]
+
+            if not source_ids:
+                _emit({"error": "At least one source_id is required.", "code": "invalid_input"}, 2)
+                return
+            if target_id in source_ids:
+                _emit({"error": "Cannot merge a resource into itself.", "code": "invalid_input"}, 2)
+                return
+
+            target_row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (target_id,)).fetchone()
+            if not target_row:
+                _emit({"error": "Target canonical resource not found.", "code": "not_found"}, 4)
+                return
+            if target_row["merged_into_id"] is not None:
+                _emit({"error": "Target resource has already been merged into another resource.", "code": "conflict"}, 3)
+                return
+
+            src_rows: list[sqlite3.Row] = []
+            for sid in source_ids:
+                sr = conn.execute("SELECT * FROM central_resources WHERE id = ?", (sid,)).fetchone()
+                if not sr:
+                    _emit({"error": f"Source canonical resource #{sid} not found.", "code": "not_found"}, 4)
+                    return
+                if sr["merged_into_id"] is not None:
+                    _emit({"error": f"Resource #{sid} is already merged into #{sr['merged_into_id']}.", "code": "conflict"}, 3)
+                    return
+                src_rows.append(sr)
+
+            now_s = int(time.time())
+
+            def _do_safe_merge() -> int:
+                merged_count = 0
+                for sr in src_rows:
+                    sid = int(sr["id"])
+                    # Capture full reversible snapshot before transferring relations
+                    old_aliases = [
+                        {
+                            "alias_kind": ar["alias_kind"],
+                            "alias_value": ar["alias_value"],
+                            "normalized_value": ar["normalized_value"],
+                            "stage_origin": ar["stage_origin"],
+                            "is_primary": int(ar["is_primary"] or 0),
+                            "classification_id": ar["classification_id"],
+                        }
+                        for ar in conn.execute("SELECT * FROM central_resource_aliases WHERE registry_id = ?", (sid,)).fetchall()
+                    ]
+                    old_sources = [
+                        {
+                            "source_id": int(sl["source_id"]),
+                            "capture_id": int(sl["capture_id"]),
+                            "stage_origin": sl["stage_origin"],
+                            "origin_record_id": sl["origin_record_id"],
+                            "confidence": float(sl["confidence"] or 0.75),
+                        }
+                        for sl in conn.execute("SELECT * FROM central_resource_source_links WHERE registry_id = ?", (sid,)).fetchall()
+                    ]
+                    old_entities = [
+                        {
+                            "canonical_entity_id": int(el["canonical_entity_id"]),
+                            "match_reason": el["match_reason"],
+                            "similarity": float(el["similarity"] or 1.0),
+                        }
+                        for el in conn.execute("SELECT * FROM central_resource_entity_links WHERE registry_id = ?", (sid,)).fetchall()
+                    ]
+                    prior_ckeys = [
+                        a["alias_value"] for a in old_aliases if a["alias_kind"] == "canonical_key"
+                    ]
+                    snapshot = {
+                        "source_resource": {
+                            "registry_key": sr["registry_key"],
+                            "canonical_name": sr["canonical_name"],
+                            "canonical_url": sr["canonical_url"],
+                            "normalized_url": sr["normalized_url"],
+                            "domain": sr["domain"],
+                            "resource_type": sr["resource_type"],
+                            "category": sr["category"],
+                            "subcategory": sr["subcategory"],
+                            "origin_scope": sr["origin_scope"],
+                            "confidence": float(sr["confidence"] or 0.75),
+                            "explicit_count": int(sr["explicit_count"] or 0),
+                            "implicit_count": int(sr["implicit_count"] or 0),
+                            "classification_count": int(sr["classification_count"] or 1),
+                            "evidence_summary_json": sr["evidence_summary_json"],
+                            "signals_json": sr["signals_json"],
+                            "curation_status": sr["curation_status"],
+                            "primary_classification_id": sr["primary_classification_id"],
+                            "implicit_canonical_id": sr["implicit_canonical_id"],
+                        },
+                        "prior_canonical_keys": prior_ckeys,
+                        "aliases": old_aliases,
+                        "source_links": old_sources,
+                        "entity_links": old_entities,
+                    }
+
+                    # Transfer aliases, source links, entity links cleanly to target_id
+                    conn.execute(
+                        """UPDATE central_resource_aliases
+                           SET registry_id = ?, is_primary = 0
+                           WHERE registry_id = ?""",
+                        (target_id, sid),
+                    )
+                    for sl in old_sources:
+                        conn.execute(
+                            """INSERT OR IGNORE INTO central_resource_source_links (
+                                   registry_id, source_id, capture_id, stage_origin, origin_record_id, confidence, created_at
+                               ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                            (target_id, sl["source_id"], sl["capture_id"], sl["stage_origin"], sl["origin_record_id"], sl["confidence"], now_s),
+                        )
+                    conn.execute("DELETE FROM central_resource_source_links WHERE registry_id = ?", (sid,))
+
+                    for el in old_entities:
+                        conn.execute(
+                            """INSERT OR IGNORE INTO central_resource_entity_links (
+                                   registry_id, canonical_entity_id, match_reason, similarity, created_at
+                               ) VALUES (?, ?, ?, ?, ?)""",
+                            (target_id, el["canonical_entity_id"], el["match_reason"], el["similarity"], now_s),
+                        )
+                    conn.execute("DELETE FROM central_resource_entity_links WHERE registry_id = ?", (sid,))
+
+                    # Merge signals & classification counts
+                    t_fresh = conn.execute("SELECT signals_json, explicit_count, implicit_count, classification_count, confidence, canonical_url, normalized_url FROM central_resources WHERE id = ?", (target_id,)).fetchone()
+                    merged_sigs = list(dict.fromkeys([
+                        *_safe_json_loads(t_fresh["signals_json"], []),
+                        *_safe_json_loads(sr["signals_json"], []),
+                    ]))
+                    conn.execute(
+                        """UPDATE central_resources
+                           SET signals_json = ?,
+                               explicit_count = ?,
+                               implicit_count = ?,
+                               classification_count = ?,
+                               confidence = ?,
+                               canonical_url = COALESCE(canonical_url, ?),
+                               normalized_url = COALESCE(normalized_url, ?),
+                               updated_at = ?
+                           WHERE id = ?""",
+                        (
+                            json.dumps(merged_sigs),
+                            int(t_fresh["explicit_count"] or 0) + int(sr["explicit_count"] or 0),
+                            int(t_fresh["implicit_count"] or 0) + int(sr["implicit_count"] or 0),
+                            int(t_fresh["classification_count"] or 1) + int(sr["classification_count"] or 1),
+                            round(max(float(t_fresh["confidence"] or 0), float(sr["confidence"] or 0)), 3),
+                            sr["canonical_url"],
+                            sr["normalized_url"],
+                            now_s,
+                            target_id,
+                        ),
+                    )
+
+                    # Preserve Stage 2F evidence & conflicts on merge (reversible via snapshot IDs)
+                    moved_ev_ids = [
+                        int(er["id"])
+                        for er in conn.execute("SELECT id FROM resource_evidence_map WHERE registry_id = ?", (sid,)).fetchall()
+                    ]
+                    moved_cf_ids = [
+                        int(cr["id"])
+                        for cr in conn.execute("SELECT id FROM evidence_conflicts WHERE registry_id = ?", (sid,)).fetchall()
+                    ]
+                    if moved_ev_ids:
+                        conn.execute("UPDATE resource_evidence_map SET registry_id = ?, updated_at = ? WHERE registry_id = ?", (target_id, now_s, sid))
+                    if moved_cf_ids:
+                        conn.execute("UPDATE evidence_conflicts SET registry_id = ? WHERE registry_id = ?", (target_id, sid))
+                    snapshot["moved_evidence_ids"] = moved_ev_ids
+                    snapshot["moved_conflict_ids"] = moved_cf_ids
+
+                    conn.execute(
+                        "UPDATE central_resources SET merged_into_id = ?, curation_status = 'archived', updated_at = ? WHERE id = ?",
+                        (target_id, now_s, sid),
+                    )
+                    conn.execute(
+                        """UPDATE central_registry_merge_candidates
+                           SET status = 'merged'
+                           WHERE (left_registry_id = ? AND right_registry_id = ?)
+                              OR (left_registry_id = ? AND right_registry_id = ?)""",
+                        (target_id, sid, sid, target_id),
+                    )
+                    conn.execute(
+                        """INSERT INTO central_resource_merges (
+                               merge_kind, target_registry_id, target_key, target_name,
+                               source_registry_id, source_key, source_name, similarity,
+                               reason, status, moved_snapshot_json, created_at
+                           ) VALUES ('manual_merge', ?, ?, ?, ?, ?, ?, 1.0, ?, 'active', ?, ?)""",
+                        (
+                            target_id,
+                            target_row["registry_key"],
+                            target_row["canonical_name"],
+                            sid,
+                            sr["registry_key"],
+                            sr["canonical_name"],
+                            reason,
+                            json.dumps(snapshot),
+                            now_s,
+                        ),
+                    )
+                    _mgmt_write_audit(
+                        conn,
+                        target_id,
+                        "merge",
+                        f"Merged \"{sr['canonical_name']}\" (#{sid}) into \"{target_row['canonical_name']}\" (#{target_id}) — moved {len(moved_ev_ids)} evidence items, {len(moved_cf_ids)} conflicts",
+                        now_s,
+                        patch=[{"op": "add", "path": "/merged_sources/-", "value": sid}],
+                    )
+                    merged_count += 1
+
+                _recompute_central_resource_counts(conn, target_id, now_s)
+                return merged_count
+
+            merged_n = _with_retry(_do_safe_merge)
+            updated_target = conn.execute("SELECT * FROM central_resources WHERE id = ?", (target_id,)).fetchone()
+            _emit({
+                "ok": True,
+                "merged_count": merged_n,
+                "target": _fetch_central_resource_hydrated(conn, updated_target) if updated_target else {},
+            })
+            return
+
+        if op == "dismiss_registry_merge_candidate":
+            cid = int(payload["candidate_id"])
+            row = conn.execute("SELECT * FROM central_registry_merge_candidates WHERE id = ?", (cid,)).fetchone()
+            if not row:
+                _emit({"error": "Merge candidate not found.", "code": "not_found"}, 4)
+                return
+            _with_retry(
+                lambda: conn.execute(
+                    "UPDATE central_registry_merge_candidates SET status = 'dismissed' WHERE id = ?",
+                    (cid,),
+                )
+            )
+            _emit({"ok": True, "candidate_id": cid, "status": "dismissed"})
+            return
+
+        if op == "split_central_resource":
+            merge_id = int(payload["merge_id"])
+            mrow = conn.execute(
+                "SELECT * FROM central_resource_merges WHERE id = ? AND merge_kind = 'manual_merge'",
+                (merge_id,),
+            ).fetchone()
+            if not mrow:
+                _emit({"error": "Manual merge record not found.", "code": "not_found"}, 4)
+                return
+            if mrow["status"] == "reverted":
+                _emit({"error": "This merge has already been reverted.", "code": "conflict"}, 3)
+                return
+
+            snapshot = _safe_json_loads(mrow["moved_snapshot_json"], {})
+            src_info = snapshot.get("source_resource") or {}
+            now_s = int(time.time())
+
+            def _do_split() -> int | None:
+                # Locate existing archived source resource or re-create cleanly from snapshot
+                src_id = int(mrow["source_registry_id"]) if mrow["source_registry_id"] is not None else None
+                existing_src = conn.execute("SELECT id FROM central_resources WHERE id = ?", (src_id,)).fetchone() if src_id else None
+                if not existing_src and src_info.get("registry_key"):
+                    existing_by_key = conn.execute("SELECT id FROM central_resources WHERE registry_key = ?", (src_info["registry_key"],)).fetchone()
+                    existing_src = existing_by_key
+
+                if existing_src:
+                    restored_id = int(existing_src["id"])
+                    conn.execute(
+                        "UPDATE central_resources SET merged_into_id = NULL, curation_status = ?, updated_at = ? WHERE id = ?",
+                        (src_info.get("curation_status") or "active", now_s, restored_id),
+                    )
+                elif src_info.get("registry_key"):
+                    cur = conn.execute(
+                        """INSERT INTO central_resources (
+                               registry_key, canonical_name, canonical_url, normalized_url, domain,
+                               resource_type, category, subcategory, origin_scope, confidence,
+                               source_count, alias_count, entity_count, explicit_count, implicit_count,
+                               classification_count, evidence_summary_json, signals_json, curation_status,
+                               merged_into_id, primary_classification_id, implicit_canonical_id,
+                               input_hash, created_at, updated_at
+                           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, ?, ?)""",
+                        (
+                            src_info["registry_key"],
+                            src_info.get("canonical_name") or mrow["source_name"],
+                            src_info.get("canonical_url"),
+                            src_info.get("normalized_url"),
+                            src_info.get("domain"),
+                            src_info.get("resource_type") or "website",
+                            src_info.get("category") or "Software Engineering",
+                            src_info.get("subcategory") or "General",
+                            src_info.get("origin_scope") or "explicit",
+                            float(src_info.get("confidence") or 0.75),
+                            int(src_info.get("explicit_count") or 0),
+                            int(src_info.get("implicit_count") or 0),
+                            int(src_info.get("classification_count") or 1),
+                            src_info.get("evidence_summary_json") or "{}",
+                            src_info.get("signals_json") or "[]",
+                            src_info.get("curation_status") or "active",
+                            src_info.get("primary_classification_id"),
+                            src_info.get("implicit_canonical_id"),
+                            now_s,
+                            now_s,
+                        ),
+                    )
+                    restored_id = int(cur.lastrowid)
+                else:
+                    return None
+
+                target_id = int(mrow["target_registry_id"]) if mrow["target_registry_id"] is not None else None
+                for al in (snapshot.get("aliases") or []):
+                    conn.execute(
+                        "DELETE FROM central_resource_aliases WHERE alias_kind = ? AND normalized_value = ?",
+                        (al["alias_kind"], al["normalized_value"]),
+                    )
+                    conn.execute(
+                        """INSERT OR IGNORE INTO central_resource_aliases (
+                               registry_id, alias_kind, alias_value, normalized_value,
+                               stage_origin, is_primary, classification_id, created_at
+                           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (
+                            restored_id,
+                            al["alias_kind"],
+                            al["alias_value"],
+                            al["normalized_value"],
+                            al["stage_origin"],
+                            int(al.get("is_primary") or 0),
+                            al.get("classification_id"),
+                            now_s,
+                        ),
+                    )
+
+                for sl in (snapshot.get("source_links") or []):
+                    conn.execute(
+                        """INSERT OR IGNORE INTO central_resource_source_links (
+                               registry_id, source_id, capture_id, stage_origin, origin_record_id, confidence, created_at
+                           ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                        (restored_id, sl["source_id"], sl["capture_id"], sl["stage_origin"], sl.get("origin_record_id"), sl.get("confidence") or 0.75, now_s),
+                    )
+
+                for el in (snapshot.get("entity_links") or []):
+                    conn.execute(
+                        """INSERT OR IGNORE INTO central_resource_entity_links (
+                               registry_id, canonical_entity_id, match_reason, similarity, created_at
+                           ) VALUES (?, ?, ?, ?, ?)""",
+                        (restored_id, el["canonical_entity_id"], el["match_reason"], el.get("similarity") or 1.0, now_s),
+                    )
+
+                # Restore Stage 2F evidence & conflicts that were moved during merge
+                for ev_id in snapshot.get("moved_evidence_ids", []) or []:
+                    conn.execute("UPDATE resource_evidence_map SET registry_id = ?, updated_at = ? WHERE id = ?", (restored_id, now_s, int(ev_id)))
+                for cf_id in snapshot.get("moved_conflict_ids", []) or []:
+                    conn.execute("UPDATE evidence_conflicts SET registry_id = ? WHERE id = ?", (restored_id, int(cf_id)))
+                _mgmt_write_audit(
+                    conn,
+                    restored_id,
+                    "split",
+                    f"Split merge #{merge_id}: restored \"{mrow['source_name']}\" (#{restored_id}) with {len(snapshot.get('moved_evidence_ids', []) or [])} evidence items",
+                    now_s,
+                    patch=[{"op": "replace", "path": "/merged_into_id", "value": None}],
+                )
+
+                conn.execute("UPDATE central_resource_merges SET status = 'reverted' WHERE id = ?", (merge_id,))
+                conn.execute(
+                    """INSERT INTO central_resource_merges (
+                           merge_kind, target_registry_id, target_key, target_name,
+                           source_registry_id, source_key, source_name, similarity,
+                           reason, status, moved_snapshot_json, created_at
+                       ) VALUES ('split_unmerge', ?, ?, ?, ?, ?, ?, 1.0, ?, 'active', NULL, ?)""",
+                    (
+                        target_id,
+                        mrow["target_key"],
+                        mrow["target_name"],
+                        restored_id,
+                        mrow["source_key"],
+                        mrow["source_name"],
+                        f"Reverted merge #{merge_id}",
+                        now_s,
+                    ),
+                )
+                _recompute_central_resource_counts(conn, restored_id, now_s)
+                if target_id:
+                    _recompute_central_resource_counts(conn, target_id, now_s)
+                    conn.execute(
+                        """UPDATE central_registry_merge_candidates
+                           SET status = 'pending'
+                           WHERE (left_registry_id = ? AND right_registry_id = ?)
+                              OR (left_registry_id = ? AND right_registry_id = ?)""",
+                        (target_id, restored_id, restored_id, target_id),
+                    )
+                return restored_id
+
+            restored_id = _with_retry(_do_split)
+            if restored_id is None:
+                _emit({"error": "Cannot restore resource from empty snapshot.", "code": "invalid_input"}, 2)
+                return
+            restored_row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (restored_id,)).fetchone()
+            _emit({
+                "ok": True,
+                "reverted_merge_id": merge_id,
+                "restored": _fetch_central_resource_hydrated(conn, restored_row) if restored_row else {},
+            })
+            return
+
+        if op == "get_evidence_sync_inputs":
+            all_active = conn.execute(
+                """SELECT * FROM central_resources
+                   WHERE merged_into_id IS NULL
+                   ORDER BY canonical_name ASC"""
+            ).fetchall()
+            hydrated = [_fetch_central_resource_hydrated(conn, r) for r in all_active]
+
+            sources_rows = conn.execute(
+                """SELECT s.*, c.title AS capture_title, c.notes AS capture_notes,
+                          c.original_filename AS capture_original_filename, c.mime_type AS capture_mime_type,
+                          c.input_kind AS capture_input_kind
+                   FROM sources s
+                   JOIN captures c ON c.id = s.capture_id
+                   ORDER BY s.id ASC"""
+            ).fetchall()
+            sources = [dict(sr) for sr in sources_rows]
+
+            meta_rows = conn.execute("SELECT * FROM source_metadata ORDER BY id ASC").fetchall()
+            meta = [dict(mr) for mr in meta_rows]
+
+            media_rows = conn.execute("SELECT * FROM media_analysis ORDER BY id ASC").fetchall()
+            media = [
+                {
+                    "source_id": int(mr["source_id"]),
+                    "transcript": mr["transcript"],
+                    "segments": _safe_json_loads(mr["segments_json"], []),
+                    "acquisition_method": mr["acquisition_method"],
+                    "asr_status": mr["asr_status"],
+                }
+                for mr in media_rows
+            ]
+
+            visual_rows = conn.execute("SELECT * FROM visual_analysis ORDER BY id ASC").fetchall()
+            visual = [
+                {
+                    "source_id": int(vr["source_id"]),
+                    "ocr_text": vr["combined_ocr_text"],
+                    "frames": _safe_json_loads(vr["frames_json"], []),
+                    "detected_urls": _safe_json_loads(vr["detected_urls_json"], []),
+                }
+                for vr in visual_rows
+            ]
+
+            web_rows = conn.execute("SELECT * FROM web_extractions ORDER BY id ASC").fetchall()
+            web = [
+                {
+                    "source_id": int(wr["source_id"]),
+                    "title": wr["title"],
+                    "byline": wr["author"] if "author" in wr.keys() else None,
+                    "excerpt": wr["excerpt"],
+                    "clean_text": wr["clean_text"],
+                    "links": _safe_json_loads(wr["links_json"], []),
+                }
+                for wr in web_rows
+            ]
+
+            repo_rows = conn.execute("SELECT * FROM repo_doc_extractions ORDER BY id ASC").fetchall()
+            repo_doc = [
+                {
+                    "source_id": int(rr["source_id"]),
+                    "kind": rr["kind"],
+                    "title": rr["title"],
+                    "description": rr["description"],
+                    "owner_or_author": rr["owner_or_author"],
+                    "canonical_url": rr["canonical_url"],
+                    "clean_text": rr["clean_text"],
+                    "repo_metadata": _safe_json_loads(rr["repo_meta_json"], {}),
+                    "links": _safe_json_loads(rr["links_json"], []),
+                    "doc_metadata": _safe_json_loads(rr["doc_meta_json"], {}),
+                }
+                for rr in repo_rows
+            ]
+
+            under_rows = conn.execute("SELECT * FROM content_understanding ORDER BY id ASC").fetchall()
+            understanding = [
+                {
+                    "source_id": int(ur["source_id"]),
+                    "headline": ur["headline"],
+                    "concise_summary": ur["brief_summary"],
+                    "detailed_summary": ur["detailed_summary"],
+                    "topics": _safe_json_loads(ur["topics_json"], []),
+                    "keywords": _safe_json_loads(ur["keywords_json"], []),
+                    "structured_insights": _safe_json_loads(ur["insights_json"], {}),
+                }
+                for ur in under_rows
+            ]
+
+            explicit_rows = conn.execute("SELECT * FROM explicit_resources ORDER BY id ASC").fetchall()
+            explicit = [
+                {
+                    "id": int(er["id"]),
+                    "source_id": int(er["source_id"]),
+                    "capture_id": int(er["capture_id"]),
+                    "canonical_key": er["canonical_key"],
+                    "resource_type": er["resource_type"],
+                    "display_name": er["display_name"],
+                    "canonical_url": er["canonical_url"],
+                    "domain": er["domain"],
+                    "extraction_method": er["extraction_method"],
+                    "confidence": float(er["confidence"] or 0),
+                    "primary_signal": er["primary_signal"],
+                    "signals": _safe_json_loads(er["signals_json"], []),
+                    "occurrences": _safe_json_loads(er["occurrences_json"], []),
+                }
+                for er in explicit_rows
+            ]
+
+            implicit_rows = conn.execute("SELECT * FROM implicit_resources ORDER BY id ASC").fetchall()
+            implicit = [
+                {
+                    "id": int(ir["id"]),
+                    "source_id": int(ir["source_id"]),
+                    "capture_id": int(ir["capture_id"]),
+                    "canonical_key": ir["canonical_key"],
+                    "display_name": ir["display_name"],
+                    "resource_type": ir["resource_type"],
+                    "canonical_url": ir["canonical_url"],
+                    "domain": ir["domain"],
+                    "confidence": float(ir["confidence"] or 0),
+                    "rationale": ir["rationale"],
+                    "evidence": _safe_json_loads(ir["evidence_json"], []),
+                    "signals": _safe_json_loads(ir["signals_json"], []),
+                }
+                for ir in implicit_rows
+            ]
+
+            class_rows = conn.execute("SELECT * FROM resource_classifications ORDER BY id ASC").fetchall()
+            classifications = [
+                {
+                    "id": int(cr["id"]),
+                    "canonical_key": cr["canonical_key"],
+                    "display_name": cr["display_name"],
+                    "prior_type": cr["prior_type"],
+                    "resource_type": cr["resource_type"],
+                    "category": cr["category"],
+                    "subcategory": cr["subcategory"],
+                    "confidence": float(cr["confidence"] or 0),
+                    "alternatives": _safe_json_loads(cr["alternatives_json"], []),
+                    "rationale": cr["rationale"],
+                }
+                for cr in class_rows
+            ]
+
+            rec_ent_rows = conn.execute("SELECT * FROM recognized_entities ORDER BY id ASC").fetchall()
+            recognized_entities = [
+                {
+                    "id": int(re_row["id"]),
+                    "source_id": int(re_row["source_id"]),
+                    "capture_id": int(re_row["capture_id"]),
+                    "canonical_entity_id": int(re_row["canonical_entity_id"]) if re_row["canonical_entity_id"] is not None else None,
+                    "canonical_key": re_row["canonical_key"],
+                    "canonical_name": re_row["canonical_name"],
+                    "category": re_row["category"],
+                    "subcategory": re_row["subcategory"],
+                    "primary_method": re_row["primary_method"],
+                    "confidence": float(re_row["confidence"] or 0),
+                    "mention_count": int(re_row["mention_count"] or 1),
+                    "surface_forms": _safe_json_loads(re_row["surface_forms_json"], []),
+                    "signals": _safe_json_loads(re_row["signals_json"], []),
+                    "methods": _safe_json_loads(re_row["methods_json"], []),
+                    "evidence": _safe_json_loads(re_row["evidence_json"], []),
+                }
+                for re_row in rec_ent_rows
+            ]
+
+            existing_curations = {}
+            for row in conn.execute("SELECT evidence_key, status, curator_note FROM resource_evidence_map WHERE status != 'active' OR curator_note IS NOT NULL").fetchall():
+                existing_curations[row["evidence_key"]] = {
+                    "status": row["status"],
+                    "curator_note": row["curator_note"],
+                }
+
+            existing_conflicts = {}
+            for row in conn.execute("SELECT registry_id, conflict_type, left_value, right_value, status, resolution_choice, resolution_note, resolved_at FROM evidence_conflicts WHERE status != 'pending'").fetchall():
+                key = f"{row['registry_id']}:{row['conflict_type']}:{row['left_value']}:{row['right_value']}"
+                existing_conflicts[key] = {
+                    "status": row["status"],
+                    "resolution_choice": row["resolution_choice"],
+                    "resolution_note": row["resolution_note"],
+                    "resolved_at": row["resolved_at"],
+                }
+
+            last_run = conn.execute("SELECT input_hash FROM evidence_mapping_runs ORDER BY id DESC LIMIT 1").fetchone()
+            last_hash = str(last_run[0]) if last_run else None
+
+            _emit({
+                "ok": True,
+                "inputs": {
+                    "resources": hydrated,
+                    "sources": sources,
+                    "metadata": meta,
+                    "media": media,
+                    "visual": visual,
+                    "web": web,
+                    "repo_doc": repo_doc,
+                    "understanding": understanding,
+                    "explicit_resources": explicit,
+                    "implicit_resources": implicit,
+                    "classifications": classifications,
+                    "recognized_entities": recognized_entities,
+                    "existing_curations": existing_curations,
+                    "existing_conflicts": existing_conflicts,
+                    "last_run_input_hash": last_hash,
+                }
+            })
+            return
+
+        if op == "upsert_evidence_mapping":
+            now_s = int(time.time())
+            trigger = str(payload.get("trigger") or "manual")
+            input_hash = str(payload.get("input_hash") or "")
+            evidence_items = payload.get("evidence_items") or []
+            conflicts = payload.get("conflicts") or []
+            summary = payload.get("summary") or {}
+            warnings = payload.get("warnings") or []
+            processing_ms = int(payload.get("processing_ms") or 0)
+
+            def _do_upsert():
+                existing_cur = {}
+                for row in conn.execute("SELECT evidence_key, status, curator_note FROM resource_evidence_map WHERE status != 'active' OR curator_note IS NOT NULL").fetchall():
+                    existing_cur[row["evidence_key"]] = (row["status"], row["curator_note"])
+
+                existing_confs = {}
+                for row in conn.execute("SELECT registry_id, conflict_type, left_value, right_value, status, resolution_choice, resolution_note, resolved_at FROM evidence_conflicts WHERE status != 'pending'").fetchall():
+                    key = f"{row['registry_id']}:{row['conflict_type']}:{row['left_value']}:{row['right_value']}"
+                    existing_confs[key] = (row["status"], row["resolution_choice"], row["resolution_note"], row["resolved_at"])
+
+                conn.execute("DELETE FROM resource_evidence_map")
+                conn.execute("DELETE FROM evidence_conflicts")
+
+                suppressed_count = 0
+                for item in evidence_items:
+                    ekey = item["evidence_key"]
+                    st = item.get("status") or "active"
+                    note = item.get("curator_note")
+                    if ekey in existing_cur:
+                        prev_st, prev_note = existing_cur[ekey]
+                        st = prev_st
+                        note = prev_note or note
+                    if st == "suppressed":
+                        suppressed_count += 1
+                    conn.execute(
+                        """INSERT INTO resource_evidence_map (
+                               registry_id, source_id, capture_id, evidence_key,
+                               stage_origin, mention_kind, location_type, location_value,
+                               timestamp_ms, frame_index, frame_filename, line_number,
+                               verbatim_snippet, context_window, confidence_score,
+                               is_primary, is_corroborated, quality_flag, status,
+                               occurrence_count, curator_note, created_at, updated_at
+                           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (
+                            int(item["registry_id"]),
+                            int(item["source_id"]),
+                            int(item["capture_id"]),
+                            ekey,
+                            item["stage_origin"],
+                            item["mention_kind"],
+                            item["location_type"],
+                            item["location_value"],
+                            int(item["timestamp_ms"]) if item.get("timestamp_ms") is not None else None,
+                            int(item["frame_index"]) if item.get("frame_index") is not None else None,
+                            item.get("frame_filename"),
+                            int(item["line_number"]) if item.get("line_number") is not None else None,
+                            item["verbatim_snippet"],
+                            item["context_window"],
+                            float(item.get("confidence_score") or 0.8),
+                            1 if item.get("is_primary") else 0,
+                            1 if item.get("is_corroborated") else 0,
+                            item.get("quality_flag") or "verified",
+                            st,
+                            int(item.get("occurrence_count") or 1),
+                            note,
+                            now_s,
+                            now_s,
+                        ),
+                    )
+
+                for conf in conflicts:
+                    ckey = f"{conf['registry_id']}:{conf['conflict_type']}:{conf['left_value']}:{conf['right_value']}"
+                    c_status = conf.get("status") or "pending"
+                    choice = conf.get("resolution_choice")
+                    cnote = conf.get("resolution_note")
+                    res_at = conf.get("resolved_at")
+                    if ckey in existing_confs:
+                        c_status, choice, cnote, res_at = existing_confs[ckey]
+
+                    conn.execute(
+                        """INSERT INTO evidence_conflicts (
+                               registry_id, conflict_type, severity, left_evidence_id,
+                               right_evidence_id, left_value, right_value, explanation,
+                               status, resolution_choice, resolution_note, resolved_at, created_at
+                           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (
+                            int(conf["registry_id"]),
+                            conf["conflict_type"],
+                            conf.get("severity") or "medium",
+                            int(conf["left_evidence_id"]) if conf.get("left_evidence_id") is not None else None,
+                            int(conf["right_evidence_id"]) if conf.get("right_evidence_id") is not None else None,
+                            conf["left_value"],
+                            conf["right_value"],
+                            conf["explanation"],
+                            c_status,
+                            choice,
+                            cnote,
+                            res_at,
+                            now_s,
+                        ),
+                    )
+
+                run_cur = conn.execute(
+                    """INSERT INTO evidence_mapping_runs (
+                           input_hash, trigger, status, total_evidence_count,
+                           resources_covered, resources_total, coverage_rate,
+                           verbatim_count, corroborated_resources_count,
+                           conflicts_detected, suppressed_count, warnings_json,
+                           processing_ms, created_at
+                       ) VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        input_hash,
+                        trigger,
+                        int(summary.get("total_evidence_count") or len(evidence_items)),
+                        int(summary.get("resources_covered") or 0),
+                        int(summary.get("resources_total") or 0),
+                        float(summary.get("coverage_rate") or 0.0),
+                        int(summary.get("verbatim_count") or 0),
+                        int(summary.get("corroborated_resources_count") or 0),
+                        int(summary.get("conflicts_detected") or len(conflicts)),
+                        suppressed_count,
+                        json.dumps(warnings, ensure_ascii=False),
+                        processing_ms,
+                        now_s,
+                    ),
+                )
+                run_id = int(run_cur.lastrowid)
+
+                conn.execute(
+                    """INSERT INTO evidence_audit_log (
+                           evidence_id, conflict_id, registry_id, action,
+                           previous_status, new_status, reason, created_at
+                       ) VALUES (NULL, NULL, NULL, 'auto_sync', NULL, 'completed', ?, ?)""",
+                    (f"Evidence sync completed with {len(evidence_items)} items mapped across {summary.get('resources_covered', 0)} resources.", now_s),
+                )
+                return run_id
+
+            run_id = _with_retry(_do_upsert)
+            run_row = conn.execute("SELECT * FROM evidence_mapping_runs WHERE id = ?", (run_id,)).fetchone()
+            _emit({"ok": True, "run": _evidence_run_row_to_dict(run_row) if run_row else None})
+            return
+
+        if op == "list_evidence_map":
+            reg_id = payload.get("registry_id")
+            src_id = payload.get("source_id")
+            stage_f = (payload.get("stage_origin") or "").strip()
+            kind_f = (payload.get("mention_kind") or "").strip()
+            status_f = (payload.get("status") or "").strip()
+            quality_f = (payload.get("quality_flag") or "").strip()
+            conflicts_only = bool(payload.get("conflicts_only"))
+            q = (payload.get("q") or "").strip().lower()
+
+            base_sql = """
+                SELECT rem.*,
+                       cr.canonical_name AS canonical_name, cr.resource_type AS resource_type, cr.category AS category,
+                       s.platform AS platform, s.source_type AS source_type, s.linked_shortcode AS linked_shortcode,
+                       c.title AS capture_title
+                FROM resource_evidence_map rem
+                JOIN central_resources cr ON cr.id = rem.registry_id
+                JOIN sources s ON s.id = rem.source_id
+                JOIN captures c ON c.id = rem.capture_id
+                WHERE cr.merged_into_id IS NULL
+            """
+            params = []
+            if reg_id:
+                base_sql += " AND rem.registry_id = ?"
+                params.append(int(reg_id))
+            if src_id:
+                base_sql += " AND rem.source_id = ?"
+                params.append(int(src_id))
+            if stage_f:
+                base_sql += " AND rem.stage_origin = ?"
+                params.append(stage_f)
+            if kind_f:
+                base_sql += " AND rem.mention_kind = ?"
+                params.append(kind_f)
+            if status_f:
+                base_sql += " AND rem.status = ?"
+                params.append(status_f)
+            if quality_f:
+                base_sql += " AND rem.quality_flag = ?"
+                params.append(quality_f)
+
+            if conflicts_only:
+                base_sql += " AND rem.registry_id IN (SELECT DISTINCT registry_id FROM evidence_conflicts WHERE status = 'pending')"
+
+            base_sql += " ORDER BY rem.is_primary DESC, rem.is_corroborated DESC, rem.confidence_score DESC, rem.id ASC"
+            all_rows = conn.execute(base_sql, tuple(params)).fetchall()
+            evidence_out = [_evidence_row_to_dict(r) for r in all_rows]
+
+            if q:
+                evidence_out = [
+                    e for e in evidence_out
+                    if q in (e.get("canonical_name") or "").lower()
+                    or q in (e.get("verbatim_snippet") or "").lower()
+                    or q in (e.get("context_window") or "").lower()
+                    or q in (e.get("location_value") or "").lower()
+                    or q in (e.get("stage_origin") or "").lower()
+                ]
+
+            total_ev_unfiltered = int(conn.execute("SELECT COUNT(*) FROM resource_evidence_map").fetchone()[0])
+            duplicates_collapsed = int(conn.execute("SELECT COALESCE(SUM(CASE WHEN occurrence_count > 1 THEN occurrence_count - 1 ELSE 0 END), 0) FROM resource_evidence_map").fetchone()[0])
+            missing_verbatim_cnt = int(conn.execute("SELECT COUNT(DISTINCT registry_id) FROM resource_evidence_map WHERE quality_flag = 'missing_verbatim'").fetchone()[0])
+            total_active_res = int(conn.execute("SELECT COUNT(*) FROM central_resources WHERE merged_into_id IS NULL").fetchone()[0])
+            covered_res_count = int(conn.execute("SELECT COUNT(DISTINCT registry_id) FROM resource_evidence_map WHERE status != 'suppressed'").fetchone()[0])
+            corroborated_res_count = int(conn.execute("SELECT COUNT(DISTINCT registry_id) FROM resource_evidence_map WHERE is_corroborated = 1 AND status != 'suppressed'").fetchone()[0])
+            verbatim_cnt = int(conn.execute("SELECT COUNT(*) FROM resource_evidence_map WHERE mention_kind IN ('verbatim_url', 'verbatim_name', 'domain_citation', 'ocr_frame', 'audio_transcript', 'repo_manifest', 'repo_doc', 'web_excerpt', 'entity_mention') AND quality_flag != 'missing_verbatim' AND status != 'suppressed'").fetchone()[0])
+            suppressed_cnt = int(conn.execute("SELECT COUNT(*) FROM resource_evidence_map WHERE status = 'suppressed'").fetchone()[0])
+            verified_cnt = int(conn.execute("SELECT COUNT(*) FROM resource_evidence_map WHERE status = 'verified'").fetchone()[0])
+            pinned_cnt = int(conn.execute("SELECT COUNT(*) FROM resource_evidence_map WHERE status = 'pinned'").fetchone()[0])
+
+            conf_rows = conn.execute(
+                """SELECT ec.*, cr.canonical_name AS canonical_name, cr.resource_type AS resource_type
+                   FROM evidence_conflicts ec
+                   JOIN central_resources cr ON cr.id = ec.registry_id
+                   WHERE cr.merged_into_id IS NULL
+                   ORDER BY (ec.status = 'pending') DESC, (ec.severity = 'high') DESC, ec.id ASC"""
+            ).fetchall()
+            conflicts_out = [_evidence_conflict_row_to_dict(cr) for cr in conf_rows]
+            unresolved_confs = sum(1 for c in conflicts_out if c["status"] == "pending")
+
+            audit_rows = conn.execute(
+                """SELECT eal.*, cr.canonical_name AS canonical_name
+                   FROM evidence_audit_log eal
+                   LEFT JOIN central_resources cr ON cr.id = eal.registry_id
+                   ORDER BY eal.id DESC LIMIT 60"""
+            ).fetchall()
+            audit_out = [_evidence_audit_row_to_dict(ar) for ar in audit_rows]
+
+            run_rows = conn.execute("SELECT * FROM evidence_mapping_runs ORDER BY id DESC LIMIT 20").fetchall()
+            runs_out = [_evidence_run_row_to_dict(rr) for rr in run_rows]
+
+            by_stage = {}
+            by_kind = {}
+            by_quality = {}
+            for r in conn.execute("SELECT stage_origin, COUNT(*) FROM resource_evidence_map GROUP BY stage_origin").fetchall():
+                by_stage[r[0]] = int(r[1])
+            for r in conn.execute("SELECT mention_kind, COUNT(*) FROM resource_evidence_map GROUP BY mention_kind").fetchall():
+                by_kind[r[0]] = int(r[1])
+            for r in conn.execute("SELECT quality_flag, COUNT(*) FROM resource_evidence_map GROUP BY quality_flag").fetchall():
+                by_quality[r[0]] = int(r[1])
+
+            def _sorted_kv(d):
+                return [{"name": k, "count": v} for k, v in sorted(d.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+            cov_rate = round(float(covered_res_count) / float(total_active_res), 3) if total_active_res > 0 else 0.0
+
+            _emit({
+                "ok": True,
+                "items": evidence_out,
+                "total": len(evidence_out),
+                "conflicts": conflicts_out,
+                "audit_logs": audit_out,
+                "runs": runs_out,
+                "summary": {
+                    "total_evidence_count": total_ev_unfiltered,
+                    "resources_covered": covered_res_count,
+                    "resources_total": total_active_res,
+                    "coverage_rate": cov_rate,
+                    "verbatim_count": verbatim_cnt,
+                    "corroborated_resources_count": corroborated_res_count,
+                    "duplicates_collapsed": duplicates_collapsed,
+                    "missing_verbatim_count": missing_verbatim_cnt,
+                    "conflicts_detected": len(conflicts_out),
+                    "unresolved_conflicts": unresolved_confs,
+                    "suppressed_count": suppressed_cnt,
+                    "verified_count": verified_cnt,
+                    "pinned_count": pinned_cnt,
+                    "by_stage": _sorted_kv(by_stage),
+                    "by_kind": _sorted_kv(by_kind),
+                    "by_quality": _sorted_kv(by_quality),
+                }
+            })
+            return
+
+        if op == "get_resource_evidence_detail":
+            rid = int(payload.get("registry_id") or 0)
+            res_row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+            if not res_row:
+                _emit({"error": f"Central resource #{rid} not found.", "code": "not_found"}, 4)
+                return
+            hydrated = _fetch_central_resource_hydrated(conn, res_row)
+
+            ev_rows = conn.execute(
+                """SELECT rem.*,
+                          s.platform AS platform, s.source_type AS source_type, s.linked_shortcode AS linked_shortcode,
+                          c.title AS capture_title, cr.canonical_name AS canonical_name, cr.resource_type AS resource_type
+                   FROM resource_evidence_map rem
+                   JOIN central_resources cr ON cr.id = rem.registry_id
+                   JOIN sources s ON s.id = rem.source_id
+                   JOIN captures c ON c.id = rem.capture_id
+                   WHERE rem.registry_id = ?
+                   ORDER BY rem.is_primary DESC, rem.is_corroborated DESC, rem.confidence_score DESC, rem.id ASC""",
+                (rid,),
+            ).fetchall()
+            evidence_list = [_evidence_row_to_dict(er) for er in ev_rows]
+
+            conf_rows = conn.execute(
+                """SELECT ec.*, cr.canonical_name AS canonical_name, cr.resource_type AS resource_type
+                   FROM evidence_conflicts ec
+                   JOIN central_resources cr ON cr.id = ec.registry_id
+                   WHERE ec.registry_id = ?
+                   ORDER BY (ec.status = 'pending') DESC, ec.id ASC""",
+                (rid,),
+            ).fetchall()
+            conflicts_list = [_evidence_conflict_row_to_dict(cr) for cr in conf_rows]
+
+            audit_rows = conn.execute(
+                """SELECT eal.*, cr.canonical_name AS canonical_name
+                   FROM evidence_audit_log eal
+                   LEFT JOIN central_resources cr ON cr.id = eal.registry_id
+                   WHERE eal.registry_id = ?
+                   ORDER BY eal.id DESC LIMIT 40""",
+                (rid,),
+            ).fetchall()
+            audit_list = [_evidence_audit_row_to_dict(ar) for ar in audit_rows]
+
+            _emit({
+                "ok": True,
+                "resource": hydrated,
+                "evidence": evidence_list,
+                "conflicts": conflicts_list,
+                "audit_logs": audit_list,
+            })
+            return
+
+        if op == "update_evidence_status":
+            eid = int(payload.get("evidence_id") or 0)
+            new_status = str(payload.get("status") or "").strip()
+            reason = str(payload.get("reason") or "Manual status change")
+            if new_status not in _VALID_EVIDENCE_STATUSES:
+                _emit({"error": f"Invalid status '{new_status}'. Allowed: {sorted(_VALID_EVIDENCE_STATUSES)}", "code": "invalid_input"}, 2)
+                return
+
+            row = conn.execute("SELECT * FROM resource_evidence_map WHERE id = ?", (eid,)).fetchone()
+            if not row:
+                _emit({"error": f"Evidence item #{eid} not found.", "code": "not_found"}, 4)
+                return
+
+            prev_status = row["status"]
+            now_s = int(time.time())
+
+            def _do_update():
+                conn.execute(
+                    "UPDATE resource_evidence_map SET status = ?, updated_at = ? WHERE id = ?",
+                    (new_status, now_s, eid),
+                )
+                conn.execute(
+                    """INSERT INTO evidence_audit_log (
+                           evidence_id, conflict_id, registry_id, action,
+                           previous_status, new_status, reason, created_at
+                       ) VALUES (?, NULL, ?, 'status_change', ?, ?, ?, ?)""",
+                    (eid, int(row["registry_id"]), prev_status, new_status, reason, now_s),
+                )
+
+            _with_retry(_do_update)
+            updated_row = conn.execute(
+                """SELECT rem.*, cr.canonical_name AS canonical_name, cr.resource_type AS resource_type
+                   FROM resource_evidence_map rem
+                   JOIN central_resources cr ON cr.id = rem.registry_id
+                   WHERE rem.id = ?""",
+                (eid,),
+            ).fetchone()
+            _emit({"ok": True, "item": _evidence_row_to_dict(updated_row)})
+            return
+
+        if op == "add_evidence_annotation":
+            eid = int(payload.get("evidence_id") or 0)
+            note = str(payload.get("curator_note") or "").strip()
+            row = conn.execute("SELECT * FROM resource_evidence_map WHERE id = ?", (eid,)).fetchone()
+            if not row:
+                _emit({"error": f"Evidence item #{eid} not found.", "code": "not_found"}, 4)
+                return
+            now_s = int(time.time())
+
+            def _do_annotate():
+                conn.execute(
+                    "UPDATE resource_evidence_map SET curator_note = ?, updated_at = ? WHERE id = ?",
+                    (note if note else None, now_s, eid),
+                )
+                conn.execute(
+                    """INSERT INTO evidence_audit_log (
+                           evidence_id, conflict_id, registry_id, action,
+                           previous_status, new_status, reason, created_at
+                       ) VALUES (?, NULL, ?, 'annotate', ?, ?, ?, ?)""",
+                    (eid, int(row["registry_id"]), row["status"], row["status"], f"Updated curator note: {note[:60]}", now_s),
+                )
+
+            _with_retry(_do_annotate)
+            updated_row = conn.execute(
+                """SELECT rem.*, cr.canonical_name AS canonical_name, cr.resource_type AS resource_type
+                   FROM resource_evidence_map rem
+                   JOIN central_resources cr ON cr.id = rem.registry_id
+                   WHERE rem.id = ?""",
+                (eid,),
+            ).fetchone()
+            _emit({"ok": True, "item": _evidence_row_to_dict(updated_row)})
+            return
+
+        if op == "resolve_evidence_conflict":
+            cid = int(payload.get("conflict_id") or 0)
+            choice = str(payload.get("resolution_choice") or "dismissed").strip()
+            note = str(payload.get("resolution_note") or "")
+            action = str(payload.get("action") or "resolve")
+
+            row = conn.execute("SELECT * FROM evidence_conflicts WHERE id = ?", (cid,)).fetchone()
+            if not row:
+                _emit({"error": f"Conflict #{cid} not found.", "code": "not_found"}, 4)
+                return
+            prev_status = row["status"]
+            now_s = int(time.time())
+
+            new_status = "dismissed" if action == "dismiss" else ("pending" if action == "reopen" else "resolved")
+            res_at = now_s if new_status != "pending" else None
+
+            def _do_resolve():
+                conn.execute(
+                    """UPDATE evidence_conflicts
+                       SET status = ?, resolution_choice = ?, resolution_note = ?, resolved_at = ?
+                       WHERE id = ?""",
+                    (new_status, choice if new_status != "pending" else None, note if note else None, res_at, cid),
+                )
+                conn.execute(
+                    """INSERT INTO evidence_audit_log (
+                           evidence_id, conflict_id, registry_id, action,
+                           previous_status, new_status, reason, created_at
+                       ) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?)""",
+                    (cid, int(row["registry_id"]), f"conflict_{action}", prev_status, new_status, note or f"Conflict set to {new_status} ({choice})", now_s),
+                )
+
+            _with_retry(_do_resolve)
+            updated_row = conn.execute(
+                """SELECT ec.*, cr.canonical_name AS canonical_name, cr.resource_type AS resource_type
+                   FROM evidence_conflicts ec
+                   JOIN central_resources cr ON cr.id = ec.registry_id
+                   WHERE ec.id = ?""",
+                (cid,),
+            ).fetchone()
+            _emit({"ok": True, "conflict": _evidence_conflict_row_to_dict(updated_row)})
+            return
+
         if op == "verify_db_check":
             chk = conn.execute("PRAGMA integrity_check").fetchone()
             integrity = str(chk[0]) if chk else "unknown"
@@ -4870,7 +14902,16 @@ def _run_op(payload: dict[str, Any]) -> None:
                 "item", "user_item", "job_lease", "job_attempt", "job_worker",
                 "entities", "entity_mentions", "evidence", "source_pages",
                 "resource_candidates", "stage_verification", "captures", "sources",
-                "source_metadata", "media_analysis",
+                "source_metadata", "media_analysis", "visual_analysis", "web_extractions", "repo_doc_extractions", "content_understanding",
+                "pipeline_runs", "pipeline_stage_runs", "pipeline_events",
+                "explicit_discovery_runs", "explicit_resources",
+                "entity_recognition_runs", "recognized_entities", "canonical_entities", "entity_dedup_logs",
+                "implicit_discovery_runs", "implicit_resources", "implicit_canonical_resources",
+                "resource_classification_runs", "resource_classifications", "resource_classification_source_links",
+                "central_registry_runs", "central_resources", "central_resource_aliases",
+                "central_resource_source_links", "central_resource_entity_links",
+                "central_resource_merges", "central_registry_merge_candidates",
+                "evidence_mapping_runs", "resource_evidence_map", "evidence_conflicts", "evidence_audit_log",
             ):
                 counts[tbl] = int(conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0]) if tbl in tables else 0
 
@@ -4945,6 +14986,5411 @@ def _run_op(payload: dict[str, Any]) -> None:
                 "url_results": url_results,
                 "sample_item": sample_data,
                 "tables_present": sorted(list(tables)),
+            })
+            return
+
+        # ------------------------------------------------------------------
+        # Stage 2G: Resource Management Lifecycle Operations
+        # ------------------------------------------------------------------
+        if op == "mgmt_list_resources":
+            lifecycle = str(payload.get("lifecycle") or "all").strip().lower()
+            origin_f = str(payload.get("origin_scope") or "").strip().lower()
+            created_by_f = str(payload.get("created_by") or "").strip().lower()
+            rtype_f = str(payload.get("resource_type") or "").strip()
+            cat_f = str(payload.get("category") or "").strip()
+            tag_f = str(payload.get("tag") or "").strip().lower()
+            q = str(payload.get("q") or "").strip().lower()
+            sort_f = str(payload.get("sort") or "updated_desc").strip().lower()
+            limit = max(1, min(int(payload.get("limit") or 500), 1000))
+            offset = max(0, int(payload.get("offset") or 0))
+
+            all_rows = conn.execute(
+                "SELECT * FROM central_resources WHERE merged_into_id IS NULL ORDER BY updated_at DESC, id DESC"
+            ).fetchall()
+            ev_map, cf_map = _mgmt_recompute_evidence_counts_map(conn)
+
+            # Summary counts across entire non-merged registry
+            total_all = len(all_rows)
+            cnt_active = 0
+            cnt_verified = 0
+            cnt_archived = 0
+            cnt_deleted = 0
+            cnt_pinned = 0
+            cnt_manual = 0
+            cnt_enriched = 0
+            cnt_missing_url = 0
+            cat_set: set[str] = set()
+            type_set: set[str] = set()
+            tag_set: set[str] = set()
+            alias_total = int(conn.execute("SELECT COUNT(*) FROM central_resource_aliases").fetchone()[0])
+
+            filtered: list[dict[str, Any]] = []
+            for r in all_rows:
+                keys = set(r.keys())
+                del_at = r["deleted_at"] if "deleted_at" in keys else None
+                c_stat = r["curation_status"] or "active"
+                pinned = bool(r["is_pinned"]) if "is_pinned" in keys else False
+                c_by = (r["created_by"] or "pipeline") if "created_by" in keys else "pipeline"
+                enriched = (r["external_enriched_at"] is not None) if "external_enriched_at" in keys else False
+                tags = _safe_json_loads(r["user_tags_json"], []) if "user_tags_json" in keys else []
+
+                if del_at is not None:
+                    cnt_deleted += 1
+                else:
+                    if c_stat == "archived":
+                        cnt_archived += 1
+                    elif c_stat == "verified":
+                        cnt_verified += 1
+                    else:
+                        cnt_active += 1
+                    if pinned:
+                        cnt_pinned += 1
+                    if not r["canonical_url"]:
+                        cnt_missing_url += 1
+                if c_by in ("manual", "import"):
+                    cnt_manual += 1
+                if enriched:
+                    cnt_enriched += 1
+
+                if r["category"]:
+                    cat_set.add(r["category"])
+                if r["resource_type"]:
+                    type_set.add(r["resource_type"])
+                for tg in tags:
+                    if isinstance(tg, str) and tg.strip():
+                        tag_set.add(tg.strip())
+
+                # Apply lifecycle filter
+                if lifecycle == "deleted":
+                    if del_at is None:
+                        continue
+                elif lifecycle == "archived":
+                    if del_at is not None or c_stat != "archived":
+                        continue
+                elif lifecycle == "verified":
+                    if del_at is not None or c_stat != "verified":
+                        continue
+                elif lifecycle == "active":
+                    if del_at is not None or c_stat != "active":
+                        continue
+                elif lifecycle == "pinned":
+                    if del_at is not None or not pinned:
+                        continue
+                elif lifecycle == "all_non_deleted":
+                    if del_at is not None:
+                        continue
+                elif lifecycle == "all":
+                    if del_at is not None:
+                        continue
+                elif lifecycle == "everything":
+                    pass
+
+                if origin_f and (r["origin_scope"] or "").lower() != origin_f:
+                    continue
+                if created_by_f and c_by.lower() != created_by_f:
+                    continue
+                if rtype_f and r["resource_type"] != rtype_f:
+                    continue
+                if cat_f and r["category"] != cat_f:
+                    continue
+                if tag_f and not any(isinstance(tg, str) and tg.lower() == tag_f for tg in tags):
+                    continue
+
+                item = _mgmt_fetch_item(conn, r, ev_map, cf_map)
+                if q:
+                    blob = " ".join([
+                        item["canonical_name"] or "",
+                        item["registry_key"] or "",
+                        item["canonical_url"] or "",
+                        item["domain"] or "",
+                        item["resource_type"] or "",
+                        item["category"] or "",
+                        item["subcategory"] or "",
+                        item.get("curator_notes") or "",
+                        " ".join(item.get("user_tags") or []),
+                        " ".join(a["alias_value"] for a in item.get("aliases", [])),
+                    ]).lower()
+                    if q not in blob:
+                        continue
+                filtered.append(item)
+
+            if sort_f == "name_asc":
+                filtered.sort(key=lambda x: (x["canonical_name"] or "").lower())
+            elif sort_f == "name_desc":
+                filtered.sort(key=lambda x: (x["canonical_name"] or "").lower(), reverse=True)
+            elif sort_f == "confidence_desc":
+                filtered.sort(key=lambda x: float(x["confidence"] or 0), reverse=True)
+            elif sort_f == "evidence_desc":
+                filtered.sort(key=lambda x: int(x.get("evidence_count") or 0), reverse=True)
+            elif sort_f == "sources_desc":
+                filtered.sort(key=lambda x: int(x.get("source_count") or 0), reverse=True)
+            elif sort_f == "conflicts_desc":
+                filtered.sort(key=lambda x: int(x.get("open_conflict_count") or 0), reverse=True)
+            elif sort_f == "pinned_first":
+                filtered.sort(key=lambda x: (bool(x.get("is_pinned")), int(x.get("updated_at") or 0)), reverse=True)
+            else:
+                filtered.sort(key=lambda x: int(x.get("updated_at") or 0), reverse=True)
+
+            total_filtered = len(filtered)
+            page_items = filtered[offset : offset + limit]
+
+            audit_rows = conn.execute(
+                """SELECT ral.*, cr.canonical_name AS canonical_name
+                   FROM resource_audit_log ral
+                   LEFT JOIN central_resources cr ON cr.id = ral.registry_id
+                   ORDER BY ral.id DESC LIMIT 60"""
+            ).fetchall()
+            maint_rows = conn.execute(
+                "SELECT * FROM resource_maintenance_runs ORDER BY id DESC LIMIT 20"
+            ).fetchall()
+            merge_rows = conn.execute(
+                "SELECT * FROM central_resource_merges ORDER BY id DESC LIMIT 30"
+            ).fetchall()
+            audit_total = int(conn.execute("SELECT COUNT(*) FROM resource_audit_log").fetchone()[0])
+
+            _emit({
+                "ok": True,
+                "items": page_items,
+                "total": total_filtered,
+                "summary": {
+                    "total_all": total_all,
+                    "active_count": cnt_active,
+                    "verified_count": cnt_verified,
+                    "archived_count": cnt_archived,
+                    "deleted_count": cnt_deleted,
+                    "pinned_count": cnt_pinned,
+                    "manual_count": cnt_manual,
+                    "enriched_count": cnt_enriched,
+                    "missing_url_count": cnt_missing_url,
+                    "alias_total": alias_total,
+                    "audit_total": audit_total,
+                    "evidence_total": sum(ev_map.values()),
+                    "open_conflicts_total": sum(cf_map.values()),
+                },
+                "facets": {
+                    "categories": sorted(cat_set),
+                    "resource_types": sorted(type_set),
+                    "tags": sorted(tag_set),
+                },
+                "audit_logs": [_mgmt_audit_row_to_dict(ar) for ar in audit_rows],
+                "maintenance_runs": [_mgmt_maint_row_to_dict(mr) for mr in maint_rows],
+                "merges": [
+                    {
+                        "id": int(m["id"]),
+                        "merge_kind": m["merge_kind"],
+                        "target_registry_id": int(m["target_registry_id"]) if m["target_registry_id"] is not None else None,
+                        "target_key": m["target_key"],
+                        "target_name": m["target_name"],
+                        "source_registry_id": int(m["source_registry_id"]) if m["source_registry_id"] is not None else None,
+                        "source_key": m["source_key"],
+                        "source_name": m["source_name"],
+                        "similarity": float(m["similarity"] or 1.0),
+                        "reason": m["reason"],
+                        "status": m["status"],
+                        "created_at": int(m["created_at"]),
+                    }
+                    for m in merge_rows
+                ],
+            })
+            return
+
+        if op == "mgmt_list_dup_index":
+            rows = conn.execute(
+                "SELECT id, canonical_name, normalized_url, curation_status, deleted_at FROM central_resources WHERE merged_into_id IS NULL"
+            ).fetchall()
+            _emit({
+                "ok": True,
+                "items": [
+                    {
+                        "id": int(r["id"]),
+                        "canonical_name": r["canonical_name"],
+                        "normalized_url": r["normalized_url"],
+                        "curation_status": r["curation_status"],
+                        "deleted_at": r["deleted_at"],
+                    }
+                    for r in rows
+                ],
+            })
+            return
+
+        if op == "mgmt_get_resource":
+            rid = int(payload.get("id") or 0)
+            row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+            if not row:
+                _emit({"error": f"Resource #{rid} not found.", "code": "not_found"}, 4)
+                return
+            item = _mgmt_fetch_item(conn, row)
+            evidence_list: list[dict[str, Any]] = []
+            conflicts_list: list[dict[str, Any]] = []
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if "resource_evidence_map" in tables:
+                ev_rows = conn.execute(
+                    """SELECT rem.*, s.platform AS platform, s.source_type AS source_type,
+                              s.linked_shortcode AS linked_shortcode, c.title AS capture_title,
+                              cr.canonical_name AS canonical_name, cr.resource_type AS resource_type
+                       FROM resource_evidence_map rem
+                       JOIN central_resources cr ON cr.id = rem.registry_id
+                       JOIN sources s ON s.id = rem.source_id
+                       JOIN captures c ON c.id = rem.capture_id
+                       WHERE rem.registry_id = ?
+                       ORDER BY rem.is_primary DESC, rem.confidence_score DESC, rem.id ASC LIMIT 120""",
+                    (rid,),
+                ).fetchall()
+                evidence_list = [_evidence_row_to_dict(er) for er in ev_rows]
+            if "evidence_conflicts" in tables:
+                cf_rows = conn.execute(
+                    """SELECT ec.*, cr.canonical_name AS canonical_name, cr.resource_type AS resource_type
+                       FROM evidence_conflicts ec
+                       JOIN central_resources cr ON cr.id = ec.registry_id
+                       WHERE ec.registry_id = ?
+                       ORDER BY (ec.status = 'pending') DESC, ec.id ASC""",
+                    (rid,),
+                ).fetchall()
+                conflicts_list = [_evidence_conflict_row_to_dict(cr) for cr in cf_rows]
+            audit_rows = conn.execute(
+                """SELECT ral.*, cr.canonical_name AS canonical_name
+                   FROM resource_audit_log ral
+                   LEFT JOIN central_resources cr ON cr.id = ral.registry_id
+                   WHERE ral.registry_id = ?
+                   ORDER BY ral.id DESC LIMIT 60""",
+                (rid,),
+            ).fetchall()
+            merge_rows = conn.execute(
+                """SELECT * FROM central_resource_merges
+                   WHERE target_registry_id = ? OR source_registry_id = ?
+                   ORDER BY id DESC LIMIT 20""",
+                (rid, rid),
+            ).fetchall()
+            _emit({
+                "ok": True,
+                "item": item,
+                "evidence": evidence_list,
+                "conflicts": conflicts_list,
+                "audit_logs": [_mgmt_audit_row_to_dict(ar) for ar in audit_rows],
+                "merges": [
+                    {
+                        "id": int(m["id"]),
+                        "merge_kind": m["merge_kind"],
+                        "target_registry_id": int(m["target_registry_id"]) if m["target_registry_id"] is not None else None,
+                        "target_name": m["target_name"],
+                        "source_registry_id": int(m["source_registry_id"]) if m["source_registry_id"] is not None else None,
+                        "source_name": m["source_name"],
+                        "reason": m["reason"],
+                        "status": m["status"],
+                        "created_at": int(m["created_at"]),
+                    }
+                    for m in merge_rows
+                ],
+            })
+            return
+
+        if op == "mgmt_create_resource":
+            rkey = str(payload.get("registry_key") or "").strip()
+            cname = str(payload.get("canonical_name") or "").strip()[:180]
+            if not rkey or not cname:
+                _emit({"error": "registry_key and canonical_name are required.", "code": "invalid_input"}, 2)
+                return
+            c_url = payload.get("canonical_url")
+            n_url = payload.get("normalized_url")
+            domain = payload.get("domain")
+            rtype = str(payload.get("resource_type") or "tool").strip()[:60]
+            category = str(payload.get("category") or "Software Engineering").strip()[:100]
+            subcategory = str(payload.get("subcategory") or "General").strip()[:100]
+            origin_scope = str(payload.get("origin_scope") or "manual").strip()[:32]
+            c_status = str(payload.get("curation_status") or "active").strip().lower()
+            if c_status not in _VALID_REG_CURATION_STATUSES:
+                c_status = "active"
+            conf = max(0.0, min(1.0, float(payload.get("confidence") if payload.get("confidence") is not None else 0.95)))
+            is_pinned = 1 if payload.get("is_pinned") else 0
+            notes = str(payload.get("curator_notes")).strip()[:4000] if payload.get("curator_notes") else None
+            user_tags = [str(t).strip()[:48] for t in (payload.get("user_tags") or []) if str(t).strip()][:25]
+            user_tags = list(dict.fromkeys(user_tags))
+            aliases = [str(a).strip()[:180] for a in (payload.get("aliases") or []) if str(a).strip()][:20]
+            created_by = str(payload.get("created_by") or "manual").strip()[:24]
+            if created_by not in ("manual", "import", "pipeline"):
+                created_by = "manual"
+            now_s = int(time.time())
+            archived_at = now_s if c_status == "archived" else None
+
+            def _do_create() -> int:
+                cur = conn.execute(
+                    """INSERT INTO central_resources (
+                           registry_key, canonical_name, canonical_url, normalized_url, domain,
+                           resource_type, category, subcategory, origin_scope, confidence,
+                           source_count, alias_count, entity_count, explicit_count, implicit_count,
+                           classification_count, evidence_summary_json, signals_json, curation_status,
+                           merged_into_id, primary_classification_id, implicit_canonical_id,
+                           deleted_at, deleted_reason, archived_at, is_pinned, curator_notes,
+                           user_tags_json, created_by, version, created_at, updated_at
+                       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, 0, 0, '{}', ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, 1, ?, ?)""",
+                    (
+                        rkey, cname, c_url, n_url, domain, rtype, category, subcategory,
+                        origin_scope, round(conf, 3), json.dumps([f"created_by:{created_by}"]),
+                        c_status, archived_at, is_pinned, notes,
+                        json.dumps(user_tags, ensure_ascii=False), created_by, now_s, now_s,
+                    ),
+                )
+                new_id = int(cur.lastrowid)
+                # Insert primary name alias & optional extra aliases (skip unique collisions gracefully)
+                alias_tuples: list[tuple[str, str, int]] = [("name", cname, 1)]
+                if n_url:
+                    alias_tuples.append(("url", n_url, 0))
+                for al in aliases:
+                    if al.lower() != cname.lower():
+                        alias_tuples.append(("name", al, 0))
+                for kind, val, is_prim in alias_tuples:
+                    norm_v = val.lower().strip()
+                    if not norm_v:
+                        continue
+                    conn.execute(
+                        """INSERT OR IGNORE INTO central_resource_aliases (
+                               registry_id, alias_kind, alias_value, normalized_value,
+                               stage_origin, is_primary, classification_id, created_at
+                           ) VALUES (?, ?, ?, ?, 'stage_2g_manual', ?, NULL, ?)""",
+                        (new_id, kind, val, norm_v, is_prim, now_s),
+                    )
+                _recompute_central_resource_counts(conn, new_id, now_s)
+                created_row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (new_id,)).fetchone()
+                _mgmt_write_audit(
+                    conn,
+                    new_id,
+                    "import" if created_by == "import" else "create",
+                    f"Created {created_by} resource \"{cname}\" ({rtype} / {category})",
+                    now_s,
+                    new_snapshot=_mgmt_snapshot_row(created_row),
+                    batch_id=payload.get("batch_id"),
+                )
+                return new_id
+
+            new_id = _with_retry(_do_create)
+            row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (new_id,)).fetchone()
+            _emit({"ok": True, "item": _mgmt_fetch_item(conn, row)})
+            return
+
+        if op == "mgmt_update_resource":
+            rid = int(payload.get("id") or 0)
+            row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+            if not row:
+                _emit({"error": f"Resource #{rid} not found.", "code": "not_found"}, 4)
+                return
+            expected_v = payload.get("expected_version")
+            cur_v = int(row["version"] or 1)
+            if expected_v is not None and int(expected_v) != cur_v:
+                _emit({
+                    "error": f"Resource was modified elsewhere (expected v{expected_v}, current v{cur_v}). Refresh and retry.",
+                    "code": "version_conflict",
+                    "current_version": cur_v,
+                }, 3)
+                return
+            prev_snap = _mgmt_snapshot_row(row)
+            now_s = int(time.time())
+            reason = str(payload.get("reason") or "Manual resource edit").strip()[:240]
+
+            new_name = str(payload["canonical_name"]).strip()[:180] if "canonical_name" in payload and payload["canonical_name"] is not None else row["canonical_name"]
+            new_url = payload["canonical_url"] if "canonical_url" in payload else row["canonical_url"]
+            new_norm_url = payload["normalized_url"] if "normalized_url" in payload else row["normalized_url"]
+            new_domain = payload["domain"] if "domain" in payload else row["domain"]
+            new_type = str(payload["resource_type"]).strip()[:60] if "resource_type" in payload and payload["resource_type"] is not None else row["resource_type"]
+            new_cat = str(payload["category"]).strip()[:100] if "category" in payload and payload["category"] is not None else row["category"]
+            new_subcat = str(payload["subcategory"]).strip()[:100] if "subcategory" in payload and payload["subcategory"] is not None else row["subcategory"]
+            new_status = str(payload["curation_status"]).strip().lower() if "curation_status" in payload and payload["curation_status"] is not None else (row["curation_status"] or "active")
+            if new_status not in _VALID_REG_CURATION_STATUSES:
+                _emit({"error": f"Invalid curation_status: {new_status}", "code": "invalid_input"}, 2)
+                return
+            new_conf = max(0.0, min(1.0, float(payload["confidence"]))) if "confidence" in payload and payload["confidence"] is not None else float(row["confidence"] or 0.75)
+            new_pinned = (1 if payload["is_pinned"] else 0) if "is_pinned" in payload and payload["is_pinned"] is not None else int(row["is_pinned"] or 0)
+            if "curator_notes" in payload:
+                nv = payload["curator_notes"]
+                new_notes = str(nv).strip()[:4000] if nv is not None and str(nv).strip() else None
+            else:
+                new_notes = row["curator_notes"]
+            if "user_tags" in payload and isinstance(payload["user_tags"], list):
+                new_tags = list(dict.fromkeys([str(t).strip()[:48] for t in payload["user_tags"] if str(t).strip()][:25]))
+            else:
+                new_tags = _safe_json_loads(row["user_tags_json"], [])
+            new_archived_at = row["archived_at"]
+            if new_status == "archived" and row["curation_status"] != "archived":
+                new_archived_at = now_s
+            elif new_status != "archived":
+                new_archived_at = None
+
+            def _do_update() -> None:
+                conn.execute(
+                    """UPDATE central_resources
+                       SET canonical_name = ?, canonical_url = ?, normalized_url = ?, domain = ?,
+                           resource_type = ?, category = ?, subcategory = ?, curation_status = ?,
+                           confidence = ?, is_pinned = ?, curator_notes = ?, user_tags_json = ?,
+                           archived_at = ?, version = version + 1, updated_at = ?
+                       WHERE id = ?""",
+                    (
+                        new_name, new_url, new_norm_url, new_domain,
+                        new_type, new_cat, new_subcat, new_status,
+                        round(new_conf, 3), new_pinned, new_notes,
+                        json.dumps(new_tags, ensure_ascii=False),
+                        new_archived_at, now_s, rid,
+                    ),
+                )
+                upd_row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+                new_snap = _mgmt_snapshot_row(upd_row)
+                action = "update"
+                if "is_pinned" in payload and len([k for k in payload.keys() if k not in ("op", "id", "expected_version", "reason", "patch")]) == 1:
+                    action = "pin" if new_pinned else "unpin"
+                _mgmt_write_audit(
+                    conn, rid, action, reason, now_s,
+                    patch=payload.get("patch") if isinstance(payload.get("patch"), list) else None,
+                    previous_snapshot=prev_snap,
+                    new_snapshot=new_snap,
+                )
+
+            _with_retry(_do_update)
+            upd = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+            _emit({"ok": True, "item": _mgmt_fetch_item(conn, upd)})
+            return
+
+        if op == "mgmt_archive_resource":
+            rid = int(payload.get("id") or 0)
+            archived = bool(payload.get("archived", True))
+            reason = str(payload.get("reason") or ("Archived resource" if archived else "Unarchived resource")).strip()[:240]
+            row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+            if not row:
+                _emit({"error": f"Resource #{rid} not found.", "code": "not_found"}, 4)
+                return
+            prev_snap = _mgmt_snapshot_row(row)
+            now_s = int(time.time())
+            new_status = "archived" if archived else "active"
+            new_archived_at = now_s if archived else None
+
+            def _do_archive() -> None:
+                conn.execute(
+                    """UPDATE central_resources
+                       SET curation_status = ?, archived_at = ?, version = version + 1, updated_at = ?
+                       WHERE id = ?""",
+                    (new_status, new_archived_at, now_s, rid),
+                )
+                upd_row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+                _mgmt_write_audit(
+                    conn, rid, "archive" if archived else "unarchive", reason, now_s,
+                    previous_snapshot=prev_snap, new_snapshot=_mgmt_snapshot_row(upd_row),
+                )
+
+            _with_retry(_do_archive)
+            upd = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+            _emit({"ok": True, "item": _mgmt_fetch_item(conn, upd)})
+            return
+
+        if op == "mgmt_delete_resource":
+            rid = int(payload.get("id") or 0)
+            reason = str(payload.get("reason") or "Moved to Recycle Bin").strip()[:240]
+            permanent = bool(payload.get("permanent", False))
+            confirm_permanent = bool(payload.get("confirm_permanent", False))
+            force_permanent = bool(payload.get("force_permanent", False))
+            row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+            if not row:
+                _emit({"error": f"Resource #{rid} not found.", "code": "not_found"}, 4)
+                return
+            now_s = int(time.time())
+            prev_snap = _mgmt_snapshot_row(row)
+
+            if permanent:
+                if not confirm_permanent:
+                    _emit({"error": "confirm_permanent=true is required for permanent deletion.", "code": "invalid_input"}, 2)
+                    return
+                if row["deleted_at"] is None:
+                    _emit({"error": "Move resource to Recycle Bin (soft delete) before permanently deleting.", "code": "invalid_input"}, 2)
+                    return
+                if (row["created_by"] or "pipeline") == "pipeline" and not force_permanent:
+                    _emit({"error": "Pipeline-derived resources protect provenance; pass force_permanent=true to explicitly override.", "code": "conflict"}, 3)
+                    return
+                cname = row["canonical_name"]
+
+                def _do_perm_del() -> None:
+                    _mgmt_write_audit(
+                        conn, rid, "permanent_delete", f"Permanently deleted \"{cname}\": {reason}", now_s,
+                        previous_snapshot=prev_snap, new_snapshot=None,
+                    )
+                    conn.execute("DELETE FROM central_resources WHERE id = ?", (rid,))
+
+                _with_retry(_do_perm_del)
+                _emit({"ok": True, "deleted_id": rid, "permanent": True})
+                return
+
+            if row["deleted_at"] is not None:
+                _emit({"ok": True, "item": _mgmt_fetch_item(conn, row), "already_deleted": True})
+                return
+
+            def _do_soft_del() -> None:
+                conn.execute(
+                    """UPDATE central_resources
+                       SET deleted_at = ?, deleted_reason = ?, version = version + 1, updated_at = ?
+                       WHERE id = ?""",
+                    (now_s, reason, now_s, rid),
+                )
+                upd_row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+                _mgmt_write_audit(
+                    conn, rid, "soft_delete", f"Moved \"{row['canonical_name']}\" to Recycle Bin: {reason}", now_s,
+                    previous_snapshot=prev_snap, new_snapshot=_mgmt_snapshot_row(upd_row),
+                )
+
+            _with_retry(_do_soft_del)
+            upd = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+            _emit({"ok": True, "item": _mgmt_fetch_item(conn, upd), "permanent": False})
+            return
+
+        if op == "mgmt_restore_resource":
+            rid = int(payload.get("id") or 0)
+            row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+            if not row:
+                _emit({"error": f"Resource #{rid} not found.", "code": "not_found"}, 4)
+                return
+            prev_snap = _mgmt_snapshot_row(row)
+            now_s = int(time.time())
+            new_status = "active" if (row["curation_status"] == "archived" and row["deleted_at"] is None) else (row["curation_status"] or "active")
+
+            def _do_restore() -> None:
+                conn.execute(
+                    """UPDATE central_resources
+                       SET deleted_at = NULL, deleted_reason = NULL, archived_at = NULL,
+                           curation_status = ?, version = version + 1, updated_at = ?
+                       WHERE id = ?""",
+                    (new_status, now_s, rid),
+                )
+                upd_row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+                _mgmt_write_audit(
+                    conn, rid, "restore", f"Restored \"{row['canonical_name']}\" to active registry", now_s,
+                    previous_snapshot=prev_snap, new_snapshot=_mgmt_snapshot_row(upd_row),
+                )
+
+            _with_retry(_do_restore)
+            upd = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+            _emit({"ok": True, "item": _mgmt_fetch_item(conn, upd)})
+            return
+
+        if op == "mgmt_rollback_audit":
+            audit_id = int(payload.get("audit_id") or 0)
+            arow = conn.execute("SELECT * FROM resource_audit_log WHERE id = ?", (audit_id,)).fetchone()
+            if not arow:
+                _emit({"error": f"Audit log entry #{audit_id} not found.", "code": "not_found"}, 4)
+                return
+            if not arow["registry_id"] or not arow["previous_snapshot_json"]:
+                _emit({"error": "This audit entry does not contain a reversible snapshot.", "code": "invalid_input"}, 2)
+                return
+            rid = int(arow["registry_id"])
+            row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+            if not row:
+                _emit({"error": f"Target resource #{rid} no longer exists.", "code": "not_found"}, 4)
+                return
+            snap = _safe_json_loads(arow["previous_snapshot_json"], {})
+            if not isinstance(snap, dict) or not snap:
+                _emit({"error": "Corrupt audit snapshot.", "code": "invalid_input"}, 2)
+                return
+            cur_snap = _mgmt_snapshot_row(row)
+            now_s = int(time.time())
+
+            def _do_rollback() -> None:
+                conn.execute(
+                    """UPDATE central_resources
+                       SET canonical_name = ?, canonical_url = ?, normalized_url = ?, domain = ?,
+                           resource_type = ?, category = ?, subcategory = ?, origin_scope = ?,
+                           confidence = ?, curation_status = ?, is_pinned = ?, curator_notes = ?,
+                           user_tags_json = ?, archived_at = ?, deleted_at = ?, deleted_reason = ?,
+                           version = version + 1, updated_at = ?
+                       WHERE id = ?""",
+                    (
+                        snap.get("canonical_name", row["canonical_name"]),
+                        snap.get("canonical_url"),
+                        snap.get("normalized_url"),
+                        snap.get("domain"),
+                        snap.get("resource_type", row["resource_type"]),
+                        snap.get("category", row["category"]),
+                        snap.get("subcategory", row["subcategory"]),
+                        snap.get("origin_scope", row["origin_scope"]),
+                        float(snap.get("confidence", row["confidence"])),
+                        snap.get("curation_status", "active"),
+                        1 if snap.get("is_pinned") else 0,
+                        snap.get("curator_notes"),
+                        json.dumps(snap.get("user_tags", []), ensure_ascii=False),
+                        snap.get("archived_at"),
+                        snap.get("deleted_at"),
+                        snap.get("deleted_reason"),
+                        now_s,
+                        rid,
+                    ),
+                )
+                upd_row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+                _mgmt_write_audit(
+                    conn, rid, "rollback", f"Rolled back resource #{rid} to pre-audit #{audit_id} state", now_s,
+                    previous_snapshot=cur_snap, new_snapshot=_mgmt_snapshot_row(upd_row),
+                )
+
+            _with_retry(_do_rollback)
+            upd = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+            _emit({"ok": True, "item": _mgmt_fetch_item(conn, upd)})
+            return
+
+        if op == "mgmt_add_alias":
+            rid = int(payload.get("registry_id") or 0)
+            alias_val = str(payload.get("alias_value") or "").strip()[:180]
+            alias_kind = str(payload.get("alias_kind") or "name").strip().lower()
+            is_primary = bool(payload.get("is_primary", False))
+            if not alias_val or alias_kind not in _VALID_ALIAS_KINDS:
+                _emit({"error": "Valid alias_value and alias_kind are required.", "code": "invalid_input"}, 2)
+                return
+            row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+            if not row:
+                _emit({"error": f"Resource #{rid} not found.", "code": "not_found"}, 4)
+                return
+            norm_val = alias_val.lower().strip()
+            existing = conn.execute(
+                "SELECT id, registry_id FROM central_resource_aliases WHERE alias_kind = ? AND normalized_value = ?",
+                (alias_kind, norm_val),
+            ).fetchone()
+            if existing:
+                if int(existing["registry_id"]) == rid:
+                    _emit({"error": "This alias already exists on this resource.", "code": "conflict"}, 3)
+                else:
+                    _emit({"error": f"Alias already belongs to resource #{existing['registry_id']}.", "code": "conflict"}, 3)
+                return
+            now_s = int(time.time())
+
+            def _do_add_alias() -> int:
+                if is_primary:
+                    conn.execute(
+                        "UPDATE central_resource_aliases SET is_primary = 0 WHERE registry_id = ? AND alias_kind = ?",
+                        (rid, alias_kind),
+                    )
+                cur = conn.execute(
+                    """INSERT INTO central_resource_aliases (
+                           registry_id, alias_kind, alias_value, normalized_value,
+                           stage_origin, is_primary, classification_id, created_at
+                       ) VALUES (?, ?, ?, ?, 'stage_2g_manual', ?, NULL, ?)""",
+                    (rid, alias_kind, alias_val, norm_val, 1 if is_primary else 0, now_s),
+                )
+                _recompute_central_resource_counts(conn, rid, now_s)
+                _mgmt_write_audit(
+                    conn, rid, "alias_add", f"Added {alias_kind} alias \"{alias_val}\"", now_s,
+                    patch=[{"op": "add", "path": "/aliases/-", "value": {"alias_kind": alias_kind, "alias_value": alias_val}}],
+                )
+                return int(cur.lastrowid)
+
+            aid = _with_retry(_do_add_alias)
+            upd = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+            _emit({"ok": True, "alias_id": aid, "item": _mgmt_fetch_item(conn, upd)})
+            return
+
+        if op == "mgmt_remove_alias":
+            aid = int(payload.get("alias_id") or 0)
+            arow = conn.execute("SELECT * FROM central_resource_aliases WHERE id = ?", (aid,)).fetchone()
+            if not arow:
+                _emit({"error": f"Alias #{aid} not found.", "code": "not_found"}, 4)
+                return
+            rid = int(arow["registry_id"])
+            val = arow["alias_value"]
+            kind = arow["alias_kind"]
+            now_s = int(time.time())
+
+            def _do_rm_alias() -> None:
+                conn.execute("DELETE FROM central_resource_aliases WHERE id = ?", (aid,))
+                _recompute_central_resource_counts(conn, rid, now_s)
+                _mgmt_write_audit(
+                    conn, rid, "alias_remove", f"Removed {kind} alias \"{val}\"", now_s,
+                    patch=[{"op": "remove", "path": f"/aliases/{aid}"}],
+                )
+
+            _with_retry(_do_rm_alias)
+            upd = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+            _emit({"ok": True, "item": _mgmt_fetch_item(conn, upd)})
+            return
+
+        if op == "mgmt_set_primary_alias":
+            aid = int(payload.get("alias_id") or 0)
+            arow = conn.execute("SELECT * FROM central_resource_aliases WHERE id = ?", (aid,)).fetchone()
+            if not arow:
+                _emit({"error": f"Alias #{aid} not found.", "code": "not_found"}, 4)
+                return
+            rid = int(arow["registry_id"])
+            kind = arow["alias_kind"]
+            now_s = int(time.time())
+
+            def _do_prim() -> None:
+                conn.execute(
+                    "UPDATE central_resource_aliases SET is_primary = 0 WHERE registry_id = ? AND alias_kind = ?",
+                    (rid, kind),
+                )
+                conn.execute("UPDATE central_resource_aliases SET is_primary = 1 WHERE id = ?", (aid,))
+                if kind == "name":
+                    conn.execute(
+                        "UPDATE central_resources SET canonical_name = ?, version = version + 1, updated_at = ? WHERE id = ?",
+                        (arow["alias_value"], now_s, rid),
+                    )
+                _mgmt_write_audit(
+                    conn, rid, "alias_primary", f"Promoted {kind} alias \"{arow['alias_value']}\" to primary", now_s,
+                    patch=[{"op": "replace", "path": "/primary_alias", "value": arow["alias_value"]}],
+                )
+
+            _with_retry(_do_prim)
+            upd = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+            _emit({"ok": True, "item": _mgmt_fetch_item(conn, upd)})
+            return
+
+        if op == "mgmt_bulk_action":
+            raw_ids = payload.get("ids") if isinstance(payload.get("ids"), list) else []
+            ids = list(dict.fromkeys([int(x) for x in raw_ids if str(x).isdigit() and int(x) > 0]))
+            action = str(payload.get("action") or "").strip().lower()
+            value = str(payload.get("value") or "").strip()[:120]
+            reason = str(payload.get("reason") or f"Bulk {action}").strip()[:240]
+            batch_id = str(payload.get("batch_id") or f"batch_{int(time.time())}").strip()[:64]
+            if not ids:
+                _emit({"error": "No valid resource ids supplied.", "code": "invalid_input"}, 2)
+                return
+            if action in ("set_category", "set_type", "add_tag", "remove_tag") and not value:
+                _emit({"error": f"A value is required for bulk action '{action}'.", "code": "invalid_input"}, 2)
+                return
+            now_s = int(time.time())
+
+            def _do_bulk() -> tuple[int, list[int]]:
+                updated_ids: list[int] = []
+                for rid in ids:
+                    r = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+                    if not r:
+                        continue
+                    prev_snap = _mgmt_snapshot_row(r)
+                    cur_tags = _safe_json_loads(r["user_tags_json"], [])
+                    changed = False
+                    if action == "verify":
+                        conn.execute("UPDATE central_resources SET curation_status='verified', archived_at=NULL, version=version+1, updated_at=? WHERE id=?", (now_s, rid))
+                        changed = True
+                    elif action == "activate":
+                        conn.execute("UPDATE central_resources SET curation_status='active', archived_at=NULL, version=version+1, updated_at=? WHERE id=?", (now_s, rid))
+                        changed = True
+                    elif action == "archive":
+                        conn.execute("UPDATE central_resources SET curation_status='archived', archived_at=?, version=version+1, updated_at=? WHERE id=?", (now_s, now_s, rid))
+                        changed = True
+                    elif action == "unarchive":
+                        conn.execute("UPDATE central_resources SET curation_status='active', archived_at=NULL, version=version+1, updated_at=? WHERE id=?", (now_s, rid))
+                        changed = True
+                    elif action == "soft_delete":
+                        conn.execute("UPDATE central_resources SET deleted_at=?, deleted_reason=?, version=version+1, updated_at=? WHERE id=?", (now_s, reason, now_s, rid))
+                        changed = True
+                    elif action == "restore":
+                        conn.execute("UPDATE central_resources SET deleted_at=NULL, deleted_reason=NULL, archived_at=NULL, curation_status='active', version=version+1, updated_at=? WHERE id=?", (now_s, rid))
+                        changed = True
+                    elif action == "pin":
+                        conn.execute("UPDATE central_resources SET is_pinned=1, version=version+1, updated_at=? WHERE id=?", (now_s, rid))
+                        changed = True
+                    elif action == "unpin":
+                        conn.execute("UPDATE central_resources SET is_pinned=0, version=version+1, updated_at=? WHERE id=?", (now_s, rid))
+                        changed = True
+                    elif action == "set_category":
+                        conn.execute("UPDATE central_resources SET category=?, version=version+1, updated_at=? WHERE id=?", (value[:100], now_s, rid))
+                        changed = True
+                    elif action == "set_type":
+                        conn.execute("UPDATE central_resources SET resource_type=?, version=version+1, updated_at=? WHERE id=?", (value[:60], now_s, rid))
+                        changed = True
+                    elif action == "add_tag":
+                        tag_v = value[:48]
+                        if not any(isinstance(t, str) and t.lower() == tag_v.lower() for t in cur_tags):
+                            new_tags = (cur_tags + [tag_v])[:25]
+                            conn.execute("UPDATE central_resources SET user_tags_json=?, version=version+1, updated_at=? WHERE id=?", (json.dumps(new_tags, ensure_ascii=False), now_s, rid))
+                            changed = True
+                    elif action == "remove_tag":
+                        tag_v = value.lower()
+                        new_tags = [t for t in cur_tags if isinstance(t, str) and t.lower() != tag_v]
+                        if len(new_tags) != len(cur_tags):
+                            conn.execute("UPDATE central_resources SET user_tags_json=?, version=version+1, updated_at=? WHERE id=?", (json.dumps(new_tags, ensure_ascii=False), now_s, rid))
+                            changed = True
+                    if changed:
+                        upd_row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+                        _mgmt_write_audit(
+                            conn, rid, "bulk_action", f"{reason} ({action}{f'={value}' if value else ''})", now_s,
+                            previous_snapshot=prev_snap, new_snapshot=_mgmt_snapshot_row(upd_row), batch_id=batch_id,
+                        )
+                        updated_ids.append(rid)
+                return len(updated_ids), updated_ids
+
+            cnt, upd_ids = _with_retry(_do_bulk)
+            _emit({"ok": True, "batch_id": batch_id, "updated_count": cnt, "updated_ids": upd_ids})
+            return
+
+        if op == "mgmt_apply_enrichment":
+            rid = int(payload.get("id") or 0)
+            provider = str(payload.get("provider") or "").strip()[:32]
+            meta = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
+            apply_updates = payload.get("apply_updates") if isinstance(payload.get("apply_updates"), dict) else {}
+            row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+            if not row:
+                _emit({"error": f"Resource #{rid} not found.", "code": "not_found"}, 4)
+                return
+            prev_snap = _mgmt_snapshot_row(row)
+            now_s = int(time.time())
+
+            new_name = str(apply_updates["canonical_name"]).strip()[:180] if apply_updates.get("canonical_name") else row["canonical_name"]
+            new_url = apply_updates.get("canonical_url") if "canonical_url" in apply_updates else row["canonical_url"]
+            new_norm = apply_updates.get("normalized_url") if "normalized_url" in apply_updates else row["normalized_url"]
+            new_dom = apply_updates.get("domain") if "domain" in apply_updates else row["domain"]
+            new_cat = str(apply_updates["category"]).strip()[:100] if apply_updates.get("category") else row["category"]
+            new_sub = str(apply_updates["subcategory"]).strip()[:100] if apply_updates.get("subcategory") else row["subcategory"]
+            if apply_updates.get("curator_notes"):
+                existing_note = (row["curator_notes"] or "").strip()
+                incoming_note = str(apply_updates["curator_notes"]).strip()[:1000]
+                new_notes = f"{existing_note}\n\n[{provider}] {incoming_note}".strip()[:4000] if existing_note and incoming_note not in existing_note else (existing_note or incoming_note)
+            else:
+                new_notes = row["curator_notes"]
+            cur_tags = _safe_json_loads(row["user_tags_json"], [])
+            if isinstance(apply_updates.get("user_tags"), list):
+                new_tags = list(dict.fromkeys(cur_tags + [str(t).strip()[:48] for t in apply_updates["user_tags"] if str(t).strip()]))[:25]
+            else:
+                new_tags = cur_tags
+
+            def _do_enrich() -> None:
+                conn.execute(
+                    """UPDATE central_resources
+                       SET canonical_name = ?, canonical_url = ?, normalized_url = ?, domain = ?,
+                           category = ?, subcategory = ?, curator_notes = ?, user_tags_json = ?,
+                           external_metadata_json = ?, external_enriched_at = ?,
+                           version = version + 1, updated_at = ?
+                       WHERE id = ?""",
+                    (
+                        new_name, new_url, new_norm, new_dom, new_cat, new_sub,
+                        new_notes, json.dumps(new_tags, ensure_ascii=False),
+                        json.dumps(meta, ensure_ascii=False), now_s, now_s, rid,
+                    ),
+                )
+                upd_row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+                _mgmt_write_audit(
+                    conn, rid, "enrich", f"Saved public {provider} metadata preview (applied: {', '.join(apply_updates.keys()) or 'metadata snapshot only'})",
+                    now_s, previous_snapshot=prev_snap, new_snapshot=_mgmt_snapshot_row(upd_row),
+                )
+
+            _with_retry(_do_enrich)
+            upd = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+            _emit({"ok": True, "item": _mgmt_fetch_item(conn, upd)})
+            return
+
+        if op == "mgmt_maintenance_run":
+            action = str(payload.get("action") or "scan").strip().lower()
+            t0 = time.time()
+            now_s = int(t0)
+            fixes = 0
+            findings: dict[str, Any] = {}
+
+            if action in ("scan", "integrity"):
+                integrity = [r[0] for r in conn.execute("PRAGMA integrity_check").fetchall()]
+                fk_issues = [list(r) for r in conn.execute("PRAGMA foreign_key_check").fetchall()]
+                active_rows = conn.execute("SELECT * FROM central_resources WHERE merged_into_id IS NULL AND deleted_at IS NULL").fetchall()
+                missing_urls = [{"id": int(r["id"]), "name": r["canonical_name"]} for r in active_rows if not r["canonical_url"]]
+                stale_counts: list[dict[str, Any]] = []
+                name_buckets: dict[str, list[dict[str, Any]]] = {}
+                url_buckets: dict[str, list[dict[str, Any]]] = {}
+                for r in active_rows:
+                    rid = int(r["id"])
+                    ac = int(conn.execute("SELECT COUNT(*) FROM central_resource_aliases WHERE registry_id = ?", (rid,)).fetchone()[0])
+                    sc = int(conn.execute("SELECT COUNT(DISTINCT source_id) FROM central_resource_source_links WHERE registry_id = ?", (rid,)).fetchone()[0])
+                    ec = int(conn.execute("SELECT COUNT(DISTINCT canonical_entity_id) FROM central_resource_entity_links WHERE registry_id = ?", (rid,)).fetchone()[0])
+                    if ac != int(r["alias_count"] or 0) or sc != int(r["source_count"] or 0) or ec != int(r["entity_count"] or 0):
+                        stale_counts.append({
+                            "id": rid, "name": r["canonical_name"],
+                            "stored": {"aliases": int(r["alias_count"] or 0), "sources": int(r["source_count"] or 0), "entities": int(r["entity_count"] or 0)},
+                            "actual": {"aliases": ac, "sources": sc, "entities": ec},
+                        })
+                    nk = (r["canonical_name"] or "").lower().strip()
+                    if nk:
+                        name_buckets.setdefault(nk, []).append({"id": rid, "name": r["canonical_name"]})
+                    if r["normalized_url"]:
+                        url_buckets.setdefault(r["normalized_url"], []).append({"id": rid, "name": r["canonical_name"]})
+                dup_names = [v for v in name_buckets.values() if len(v) > 1]
+                dup_urls = [v for v in url_buckets.values() if len(v) > 1]
+                orphan_aliases = int(conn.execute("SELECT COUNT(*) FROM central_resource_aliases WHERE registry_id NOT IN (SELECT id FROM central_resources)").fetchone()[0])
+                soft_deleted = int(conn.execute("SELECT COUNT(*) FROM central_resources WHERE deleted_at IS NOT NULL").fetchone()[0])
+                findings = {
+                    "integrity_check": integrity,
+                    "foreign_key_violations": len(fk_issues),
+                    "active_resources_scanned": len(active_rows),
+                    "missing_url_count": len(missing_urls),
+                    "missing_urls_sample": missing_urls[:12],
+                    "stale_count_resources": len(stale_counts),
+                    "stale_counts_sample": stale_counts[:12],
+                    "duplicate_name_groups": dup_names[:10],
+                    "duplicate_url_groups": dup_urls[:10],
+                    "orphan_aliases": orphan_aliases,
+                    "recycle_bin_count": soft_deleted,
+                }
+            elif action == "recompute_counts":
+                def _do_recompute() -> int:
+                    rows = conn.execute("SELECT id, alias_count, source_count, entity_count FROM central_resources").fetchall()
+                    fixed = 0
+                    for r in rows:
+                        rid = int(r["id"])
+                        ac = int(conn.execute("SELECT COUNT(*) FROM central_resource_aliases WHERE registry_id = ?", (rid,)).fetchone()[0])
+                        sc = int(conn.execute("SELECT COUNT(DISTINCT source_id) FROM central_resource_source_links WHERE registry_id = ?", (rid,)).fetchone()[0])
+                        ec = int(conn.execute("SELECT COUNT(DISTINCT canonical_entity_id) FROM central_resource_entity_links WHERE registry_id = ?", (rid,)).fetchone()[0])
+                        if ac != int(r["alias_count"] or 0) or sc != int(r["source_count"] or 0) or ec != int(r["entity_count"] or 0):
+                            _recompute_central_resource_counts(conn, rid, now_s)
+                            fixed += 1
+                    _mgmt_write_audit(conn, None, "maintenance", f"Recomputed denormalized counts ({fixed} rows updated)", now_s)
+                    return fixed
+                fixes = _with_retry(_do_recompute)
+                findings = {"rows_updated": fixes}
+            elif action == "normalize_aliases":
+                def _do_norm_aliases() -> int:
+                    rows = conn.execute("SELECT id, alias_value, normalized_value FROM central_resource_aliases").fetchall()
+                    fixed = 0
+                    for r in rows:
+                        clean_val = " ".join((r["alias_value"] or "").split())
+                        clean_norm = clean_val.lower()
+                        if clean_val != r["alias_value"] or clean_norm != r["normalized_value"]:
+                            try:
+                                conn.execute(
+                                    "UPDATE central_resource_aliases SET alias_value = ?, normalized_value = ? WHERE id = ?",
+                                    (clean_val, clean_norm, int(r["id"])),
+                                )
+                                fixed += 1
+                            except sqlite3.IntegrityError:
+                                pass
+                    _mgmt_write_audit(conn, None, "maintenance", f"Normalized whitespace/casing on {fixed} aliases", now_s)
+                    return fixed
+                fixes = _with_retry(_do_norm_aliases)
+                findings = {"aliases_normalized": fixes}
+
+            dur_ms = int((time.time() - t0) * 1000)
+
+            def _log_maint() -> int:
+                cur = conn.execute(
+                    """INSERT INTO resource_maintenance_runs (action, findings_json, fixes_applied, duration_ms, created_at)
+                       VALUES (?, ?, ?, ?, ?)""",
+                    (action, json.dumps(findings, ensure_ascii=False), fixes, dur_ms, now_s),
+                )
+                return int(cur.lastrowid)
+
+            run_id = _with_retry(_log_maint)
+            mrow = conn.execute("SELECT * FROM resource_maintenance_runs WHERE id = ?", (run_id,)).fetchone()
+            _emit({"ok": True, "run": _mgmt_maint_row_to_dict(mrow)})
+            return
+
+        if op == "mgmt_list_audit":
+            rid = payload.get("registry_id")
+            action_f = str(payload.get("action") or "").strip()
+            limit = max(1, min(int(payload.get("limit") or 100), 300))
+            where_clauses: list[str] = []
+            params: list[Any] = []
+            if rid is not None and int(rid) > 0:
+                where_clauses.append("ral.registry_id = ?")
+                params.append(int(rid))
+            if action_f:
+                where_clauses.append("ral.action = ?")
+                params.append(action_f)
+            where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+            rows = conn.execute(
+                f"""SELECT ral.*, cr.canonical_name AS canonical_name
+                    FROM resource_audit_log ral
+                    LEFT JOIN central_resources cr ON cr.id = ral.registry_id
+                    {where_sql}
+                    ORDER BY ral.id DESC LIMIT ?""",
+                (*params, limit),
+            ).fetchall()
+            _emit({"ok": True, "audit_logs": [_mgmt_audit_row_to_dict(ar) for ar in rows]})
+            return
+
+        if op == "mgmt_export_data":
+            include_deleted = bool(payload.get("include_deleted", False))
+            where = "merged_into_id IS NULL" if include_deleted else "merged_into_id IS NULL AND deleted_at IS NULL"
+            rows = conn.execute(f"SELECT * FROM central_resources WHERE {where} ORDER BY id ASC").fetchall()
+            items = [_mgmt_fetch_item(conn, r) for r in rows]
+            _emit({"ok": True, "items": items, "count": len(items), "exported_at": int(time.time())})
+            return
+
+        if op == "research_overview":
+            res_rows = conn.execute(
+                """SELECT cr.id, cr.canonical_name, cr.canonical_url, cr.domain,
+                          cr.resource_type, cr.category, cr.subcategory, cr.origin_scope,
+                          cr.curation_status, cr.curator_notes, cr.user_tags_json,
+                          re.id AS enr_id, re.status AS enr_status, re.enrichment_source AS enr_source,
+                          re.official_title AS enr_title, re.site_name AS enr_site_name,
+                          re.description AS enr_desc, re.author AS enr_author, re.language AS enr_language,
+                          re.license AS enr_license, re.published_at AS enr_published_at,
+                          re.preview_image AS enr_preview_image, re.favicon_url AS enr_favicon_url,
+                          re.canonical_url AS enr_canonical_url, re.final_url AS enr_final_url,
+                          re.http_status AS enr_http_status, re.tags_json AS enr_tags_json,
+                          re.provider_meta_json AS enr_provider_meta_json,
+                          re.provenance_json AS enr_provenance_json,
+                          re.conflicts_json AS enr_conflicts_json,
+                          re.redirect_chain_json AS enr_redirect_chain_json,
+                          re.applied_fields_json AS enr_applied_fields_json,
+                          re.cache_expires_at AS enr_cache_expires_at,
+                          re.last_checked_at AS enr_last_checked_at,
+                          re.last_success_at AS enr_last_success_at,
+                          re.last_error AS enr_last_error,
+                          re.error_kind AS enr_error_kind,
+                          re.preserved_previous AS enr_preserved_previous,
+                          re.attempt_count AS enr_attempt_count,
+                          re.response_time_ms AS enr_response_time_ms,
+                          re.content_bytes AS enr_content_bytes
+                   FROM central_resources cr
+                   LEFT JOIN resource_enrichments re ON re.registry_id = cr.id
+                   WHERE cr.merged_into_id IS NULL AND cr.deleted_at IS NULL
+                   ORDER BY
+                     CASE WHEN re.last_checked_at IS NOT NULL THEN 0 ELSE 1 END ASC,
+                     COALESCE(re.last_checked_at, 0) DESC,
+                     CASE WHEN cr.canonical_url IS NOT NULL AND cr.canonical_url != '' THEN 0 ELSE 1 END ASC,
+                     cr.id ASC"""
+            ).fetchall()
+            resources_3a: list[dict[str, Any]] = []
+            counts_3a = {
+                "total": 0,
+                "with_url": 0,
+                "without_url": 0,
+                "enriched": 0,
+                "partial": 0,
+                "failed": 0,
+                "unavailable": 0,
+                "pending": 0,
+            }
+            for r in res_rows:
+                counts_3a["total"] += 1
+                has_url = bool(r["canonical_url"] and str(r["canonical_url"]).strip())
+                if has_url:
+                    counts_3a["with_url"] += 1
+                else:
+                    counts_3a["without_url"] += 1
+                st = r["enr_status"]
+                if st in ("enriched", "partial", "failed", "unavailable"):
+                    counts_3a[st] += 1
+                else:
+                    counts_3a["pending"] += 1
+                enrichment = None
+                if r["enr_id"] is not None:
+                    enrichment = {
+                        "id": int(r["enr_id"]),
+                        "registry_id": int(r["id"]),
+                        "status": st,
+                        "enrichment_source": r["enr_source"],
+                        "final_url": r["enr_final_url"],
+                        "canonical_url": r["enr_canonical_url"],
+                        "http_status": r["enr_http_status"],
+                        "official_title": r["enr_title"],
+                        "site_name": r["enr_site_name"],
+                        "description": r["enr_desc"],
+                        "author": r["enr_author"],
+                        "language": r["enr_language"],
+                        "license": r["enr_license"],
+                        "published_at": r["enr_published_at"],
+                        "preview_image": r["enr_preview_image"],
+                        "favicon_url": r["enr_favicon_url"],
+                        "tags": _safe_json_loads(r["enr_tags_json"], []),
+                        "provider_meta": _safe_json_loads(r["enr_provider_meta_json"], {}),
+                        "provenance": _safe_json_loads(r["enr_provenance_json"], {}),
+                        "conflicts": _safe_json_loads(r["enr_conflicts_json"], []),
+                        "redirect_chain": _safe_json_loads(r["enr_redirect_chain_json"], []),
+                        "applied_fields": _safe_json_loads(r["enr_applied_fields_json"], []),
+                        "cache_expires_at": r["enr_cache_expires_at"],
+                        "last_checked_at": int(r["enr_last_checked_at"]),
+                        "last_success_at": r["enr_last_success_at"],
+                        "last_error": r["enr_last_error"],
+                        "error_kind": r["enr_error_kind"],
+                        "preserved_previous": bool(r["enr_preserved_previous"]),
+                        "attempt_count": int(r["enr_attempt_count"] or 1),
+                        "response_time_ms": r["enr_response_time_ms"],
+                        "content_bytes": r["enr_content_bytes"],
+                    }
+                resources_3a.append({
+                    "id": int(r["id"]),
+                    "canonical_name": r["canonical_name"],
+                    "canonical_url": r["canonical_url"],
+                    "domain": r["domain"],
+                    "resource_type": r["resource_type"],
+                    "category": r["category"],
+                    "subcategory": r["subcategory"],
+                    "origin_scope": r["origin_scope"],
+                    "curation_status": r["curation_status"],
+                    "curator_notes": r["curator_notes"],
+                    "user_tags": _safe_json_loads(r["user_tags_json"], []),
+                    "enrichment": enrichment,
+                })
+
+            insp_rows = conn.execute(
+                """SELECT wi.*, cr.canonical_name AS resource_name
+                   FROM website_inspections wi
+                   LEFT JOIN central_resources cr ON cr.id = wi.registry_id
+                   ORDER BY wi.last_checked_at DESC, wi.id DESC
+                   LIMIT 100"""
+            ).fetchall()
+            inspections = [_research_inspection_row_to_dict(ir) for ir in insp_rows]
+            counts_3b = {
+                "total": conn.execute("SELECT count(*) FROM website_inspections").fetchone()[0],
+                "inspected": conn.execute("SELECT count(*) FROM website_inspections WHERE status = 'inspected'").fetchone()[0],
+                "partial": conn.execute("SELECT count(*) FROM website_inspections WHERE status = 'partial'").fetchone()[0],
+                "blocked": conn.execute("SELECT count(*) FROM website_inspections WHERE status = 'blocked'").fetchone()[0],
+                "failed": conn.execute("SELECT count(*) FROM website_inspections WHERE status = 'failed'").fetchone()[0],
+                "unavailable": conn.execute("SELECT count(*) FROM website_inspections WHERE status = 'unavailable'").fetchone()[0],
+            }
+
+            run_rows = conn.execute(
+                "SELECT id, stage, target_label, status, summary, duration_ms, created_at FROM research_lab_runs ORDER BY id DESC LIMIT 40"
+            ).fetchall()
+            runs = [
+                {
+                    "id": int(rr["id"]),
+                    "stage": rr["stage"],
+                    "target_label": rr["target_label"],
+                    "status": rr["status"],
+                    "summary": rr["summary"],
+                    "duration_ms": int(rr["duration_ms"] or 0),
+                    "created_at": int(rr["created_at"]),
+                }
+                for rr in run_rows
+            ]
+            _emit({
+                "ok": True,
+                "counts_3a": counts_3a,
+                "counts_3b": counts_3b,
+                "resources": resources_3a,
+                "inspections": inspections,
+                "runs": runs,
+            })
+            return
+
+        if op == "research_get_resource_for_enrich":
+            rid = int(payload.get("id") or 0)
+            row = conn.execute(
+                "SELECT * FROM central_resources WHERE id = ? AND merged_into_id IS NULL AND deleted_at IS NULL",
+                (rid,),
+            ).fetchone()
+            if row is None:
+                _emit({"error": f"Resource {rid} not found.", "code": "not_found"}, 4)
+                return
+            erow = conn.execute("SELECT * FROM resource_enrichments WHERE registry_id = ?", (rid,)).fetchone()
+            _emit({
+                "ok": True,
+                "resource": {
+                    "id": int(row["id"]),
+                    "canonical_name": row["canonical_name"],
+                    "canonical_url": row["canonical_url"],
+                    "domain": row["domain"],
+                    "resource_type": row["resource_type"],
+                    "category": row["category"],
+                    "subcategory": row["subcategory"],
+                    "curator_notes": row["curator_notes"],
+                    "user_tags": _safe_json_loads(row["user_tags_json"], []),
+                },
+                "previous": _research_enrichment_row_to_dict(erow),
+            })
+            return
+
+        if op == "research_save_enrichment":
+            rid = int(payload.get("registry_id") or 0)
+            data = payload.get("enrichment") or {}
+            now_s = int(time.time())
+            exists = conn.execute("SELECT id FROM central_resources WHERE id = ?", (rid,)).fetchone()
+            if exists is None:
+                _emit({"error": f"Resource {rid} not found.", "code": "not_found"}, 4)
+                return
+
+            def _do_save_enrich() -> dict[str, Any]:
+                prev = conn.execute("SELECT * FROM resource_enrichments WHERE registry_id = ?", (rid,)).fetchone()
+                attempts = int(prev["attempt_count"] or 0) + 1 if prev is not None else 1
+                created_at = int(prev["created_at"]) if prev is not None else now_s
+                applied_prev = prev["applied_fields_json"] if prev is not None else "[]"
+                params = (
+                    rid,
+                    str(data.get("status") or "failed"),
+                    str(data.get("enrichment_source") or "none"),
+                    data.get("target_url"),
+                    data.get("final_url"),
+                    data.get("canonical_url"),
+                    data.get("domain"),
+                    data.get("http_status"),
+                    data.get("official_title"),
+                    data.get("site_name"),
+                    data.get("description"),
+                    data.get("author"),
+                    data.get("language"),
+                    data.get("license"),
+                    data.get("published_at"),
+                    data.get("preview_image"),
+                    data.get("favicon_url"),
+                    json.dumps(data.get("tags") or [], ensure_ascii=False),
+                    json.dumps(data.get("provider_meta") or {}, ensure_ascii=False),
+                    json.dumps(data.get("provenance") or {}, ensure_ascii=False),
+                    json.dumps(data.get("conflicts") or [], ensure_ascii=False),
+                    json.dumps(data.get("redirect_chain") or [], ensure_ascii=False),
+                    applied_prev,
+                    data.get("cache_expires_at"),
+                    int(data.get("last_checked_at") or now_s),
+                    data.get("last_success_at"),
+                    data.get("last_error"),
+                    data.get("error_kind"),
+                    1 if data.get("preserved_previous") else 0,
+                    attempts,
+                    data.get("response_time_ms"),
+                    data.get("content_bytes"),
+                    created_at,
+                    now_s,
+                )
+                conn.execute(
+                    """INSERT INTO resource_enrichments (
+                           registry_id, status, enrichment_source, target_url, final_url, canonical_url, domain,
+                           http_status, official_title, site_name, description, author, language, license,
+                           published_at, preview_image, favicon_url, tags_json, provider_meta_json, provenance_json,
+                           conflicts_json, redirect_chain_json, applied_fields_json, cache_expires_at,
+                           last_checked_at, last_success_at, last_error, error_kind, preserved_previous,
+                           attempt_count, response_time_ms, content_bytes, created_at, updated_at
+                       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       ON CONFLICT(registry_id) DO UPDATE SET
+                           status=excluded.status,
+                           enrichment_source=excluded.enrichment_source,
+                           target_url=excluded.target_url,
+                           final_url=excluded.final_url,
+                           canonical_url=excluded.canonical_url,
+                           domain=excluded.domain,
+                           http_status=excluded.http_status,
+                           official_title=excluded.official_title,
+                           site_name=excluded.site_name,
+                           description=excluded.description,
+                           author=excluded.author,
+                           language=excluded.language,
+                           license=excluded.license,
+                           published_at=excluded.published_at,
+                           preview_image=excluded.preview_image,
+                           favicon_url=excluded.favicon_url,
+                           tags_json=excluded.tags_json,
+                           provider_meta_json=excluded.provider_meta_json,
+                           provenance_json=excluded.provenance_json,
+                           conflicts_json=excluded.conflicts_json,
+                           redirect_chain_json=excluded.redirect_chain_json,
+                           cache_expires_at=excluded.cache_expires_at,
+                           last_checked_at=excluded.last_checked_at,
+                           last_success_at=excluded.last_success_at,
+                           last_error=excluded.last_error,
+                           error_kind=excluded.error_kind,
+                           preserved_previous=excluded.preserved_previous,
+                           attempt_count=excluded.attempt_count,
+                           response_time_ms=excluded.response_time_ms,
+                           content_bytes=excluded.content_bytes,
+                           updated_at=excluded.updated_at""",
+                    params,
+                )
+                label = str(payload.get("target_label") or data.get("target_url") or f"resource:{rid}")[:160]
+                summary = str(payload.get("summary") or f"Enrichment {data.get('status')} via {data.get('enrichment_source')}")[:300]
+                conn.execute(
+                    """INSERT INTO research_lab_runs (stage, target_label, status, summary, duration_ms, created_at)
+                       VALUES ('3A', ?, ?, ?, ?, ?)""",
+                    (label, str(data.get("status") or "failed"), summary, int(data.get("response_time_ms") or 0), now_s),
+                )
+                saved = conn.execute("SELECT * FROM resource_enrichments WHERE registry_id = ?", (rid,)).fetchone()
+                return _research_enrichment_row_to_dict(saved) or {}
+
+            saved = _with_retry(_do_save_enrich)
+            _emit({"ok": True, "enrichment": saved})
+            return
+
+        if op == "research_apply_enrichment":
+            rid = int(payload.get("registry_id") or 0)
+            apply_fields = [str(f) for f in (payload.get("apply_fields") or [])]
+            updates = payload.get("updates") or {}
+            now_s = int(time.time())
+
+            def _do_apply_enrich() -> dict[str, Any]:
+                row = conn.execute(
+                    "SELECT * FROM central_resources WHERE id = ? AND merged_into_id IS NULL AND deleted_at IS NULL",
+                    (rid,),
+                ).fetchone()
+                if row is None:
+                    raise KeyError(f"Resource {rid}")
+                erow = conn.execute("SELECT * FROM resource_enrichments WHERE registry_id = ?", (rid,)).fetchone()
+                if erow is None:
+                    raise KeyError(f"Enrichment for resource {rid}")
+
+                before = _mgmt_snapshot_row(row)
+                set_parts: list[str] = []
+                params: list[Any] = []
+                allowed_map = {
+                    "canonical_name": "canonical_name",
+                    "canonical_url": "canonical_url",
+                    "normalized_url": "normalized_url",
+                    "domain": "domain",
+                    "curator_notes": "curator_notes",
+                    "user_tags": "user_tags_json",
+                }
+                for key, col in allowed_map.items():
+                    if key in updates:
+                        val = updates[key]
+                        if key == "user_tags":
+                            val = json.dumps(val if isinstance(val, list) else [], ensure_ascii=False)
+                        set_parts.append(f"{col} = ?")
+                        params.append(val)
+
+                ext_payload = {
+                    "source": erow["enrichment_source"],
+                    "official_title": erow["official_title"],
+                    "site_name": erow["site_name"],
+                    "description": erow["description"],
+                    "author": erow["author"],
+                    "license": erow["license"],
+                    "language": erow["language"],
+                    "published_at": erow["published_at"],
+                    "provenance": _safe_json_loads(erow["provenance_json"], {}),
+                    "applied_fields": apply_fields,
+                    "applied_at": now_s,
+                }
+                set_parts.append("external_metadata_json = ?")
+                params.append(json.dumps(ext_payload, ensure_ascii=False))
+                set_parts.append("external_enriched_at = ?")
+                params.append(now_s)
+                set_parts.append("version = version + 1")
+                set_parts.append("updated_at = ?")
+                params.append(now_s)
+                params.append(rid)
+
+                conn.execute(f"UPDATE central_resources SET {', '.join(set_parts)} WHERE id = ?", params)
+                prev_applied = set(_safe_json_loads(erow["applied_fields_json"], []))
+                merged_applied = sorted(prev_applied.union(apply_fields))
+                conn.execute(
+                    "UPDATE resource_enrichments SET applied_fields_json = ?, updated_at = ? WHERE registry_id = ?",
+                    (json.dumps(merged_applied, ensure_ascii=False), now_s, rid),
+                )
+                after_row = conn.execute("SELECT * FROM central_resources WHERE id = ?", (rid,)).fetchone()
+                after = _mgmt_snapshot_row(after_row)
+                audit_id = _mgmt_write_audit(
+                    conn,
+                    rid,
+                    "enrich_apply",
+                    f"Applied Stage 3A enrichment fields ({', '.join(apply_fields) or 'metadata snapshot'}) via {erow['enrichment_source']}",
+                    now_s,
+                    actor="research_lab_3a",
+                    previous_snapshot=before,
+                    new_snapshot=after,
+                )
+                return {
+                    "resource": _mgmt_fetch_item(conn, after_row),
+                    "applied_fields": merged_applied,
+                    "audit_id": audit_id,
+                }
+
+            res_data = _with_retry(_do_apply_enrich)
+            _emit({"ok": True, **res_data})
+            return
+
+        if op == "research_get_inspection":
+            iid = payload.get("id")
+            norm_url = str(payload.get("normalized_url") or "").strip()
+            if iid is not None and int(iid) > 0:
+                row = conn.execute(
+                    """SELECT wi.*, cr.canonical_name AS resource_name
+                       FROM website_inspections wi
+                       LEFT JOIN central_resources cr ON cr.id = wi.registry_id
+                       WHERE wi.id = ?""",
+                    (int(iid),),
+                ).fetchone()
+            elif norm_url:
+                row = conn.execute(
+                    """SELECT wi.*, cr.canonical_name AS resource_name
+                       FROM website_inspections wi
+                       LEFT JOIN central_resources cr ON cr.id = wi.registry_id
+                       WHERE wi.normalized_url = ?""",
+                    (norm_url,),
+                ).fetchone()
+            else:
+                row = None
+            _emit({"ok": True, "inspection": _research_inspection_row_to_dict(row)})
+            return
+
+        if op == "research_save_inspection":
+            data = payload.get("inspection") or {}
+            norm_url = str(data.get("normalized_url") or "").strip()
+            if not norm_url:
+                _emit({"error": "normalized_url is required.", "code": "invalid_input"}, 4)
+                return
+            now_s = int(time.time())
+
+            def _do_save_insp() -> dict[str, Any]:
+                prev = conn.execute("SELECT * FROM website_inspections WHERE normalized_url = ?", (norm_url,)).fetchone()
+                attempts = int(prev["attempt_count"] or 0) + 1 if prev is not None else 1
+                created_at = int(prev["created_at"]) if prev is not None else now_s
+                reg_id = data.get("registry_id")
+                if reg_id is None and prev is not None:
+                    reg_id = prev["registry_id"]
+                if reg_id is not None:
+                    exists_r = conn.execute("SELECT id FROM central_resources WHERE id = ?", (int(reg_id),)).fetchone()
+                    if exists_r is None:
+                        reg_id = None
+                conn.execute(
+                    """INSERT INTO website_inspections (
+                           registry_id, input_url, normalized_url, final_url, domain, status,
+                           http_status, content_type, content_bytes, response_time_ms,
+                           redirect_chain_json, security_headers_json, robots_json, metadata_json,
+                           structured_data_json, content_json, accessibility_json, performance_json,
+                           provenance_json, error_message, error_kind, cache_expires_at,
+                           inspected_at, last_checked_at, preserved_previous, attempt_count,
+                           created_at, updated_at
+                       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       ON CONFLICT(normalized_url) DO UPDATE SET
+                           registry_id=excluded.registry_id,
+                           input_url=excluded.input_url,
+                           final_url=excluded.final_url,
+                           domain=excluded.domain,
+                           status=excluded.status,
+                           http_status=excluded.http_status,
+                           content_type=excluded.content_type,
+                           content_bytes=excluded.content_bytes,
+                           response_time_ms=excluded.response_time_ms,
+                           redirect_chain_json=excluded.redirect_chain_json,
+                           security_headers_json=excluded.security_headers_json,
+                           robots_json=excluded.robots_json,
+                           metadata_json=excluded.metadata_json,
+                           structured_data_json=excluded.structured_data_json,
+                           content_json=excluded.content_json,
+                           accessibility_json=excluded.accessibility_json,
+                           performance_json=excluded.performance_json,
+                           provenance_json=excluded.provenance_json,
+                           error_message=excluded.error_message,
+                           error_kind=excluded.error_kind,
+                           cache_expires_at=excluded.cache_expires_at,
+                           inspected_at=excluded.inspected_at,
+                           last_checked_at=excluded.last_checked_at,
+                           preserved_previous=excluded.preserved_previous,
+                           attempt_count=excluded.attempt_count,
+                           updated_at=excluded.updated_at""",
+                    (
+                        reg_id,
+                        str(data.get("input_url") or norm_url),
+                        norm_url,
+                        data.get("final_url"),
+                        data.get("domain"),
+                        str(data.get("status") or "failed"),
+                        data.get("http_status"),
+                        data.get("content_type"),
+                        data.get("content_bytes"),
+                        data.get("response_time_ms"),
+                        json.dumps(data.get("redirect_chain") or [], ensure_ascii=False),
+                        json.dumps(data.get("security_headers") or {}, ensure_ascii=False),
+                        json.dumps(data.get("robots") or {}, ensure_ascii=False),
+                        json.dumps(data.get("metadata") or {}, ensure_ascii=False),
+                        json.dumps(data.get("structured_data") or {}, ensure_ascii=False),
+                        json.dumps(data.get("content") or {}, ensure_ascii=False),
+                        json.dumps(data.get("accessibility") or {}, ensure_ascii=False),
+                        json.dumps(data.get("performance") or {}, ensure_ascii=False),
+                        json.dumps(data.get("provenance") or {}, ensure_ascii=False),
+                        data.get("error_message"),
+                        data.get("error_kind"),
+                        data.get("cache_expires_at"),
+                        data.get("inspected_at"),
+                        int(data.get("last_checked_at") or now_s),
+                        1 if data.get("preserved_previous") else 0,
+                        attempts,
+                        created_at,
+                        now_s,
+                    ),
+                )
+                label = str(data.get("domain") or norm_url)[:160]
+                summary = str(payload.get("summary") or f"Website inspection {data.get('status')} (HTTP {data.get('http_status') or '-'})")[:300]
+                conn.execute(
+                    """INSERT INTO research_lab_runs (stage, target_label, status, summary, duration_ms, created_at)
+                       VALUES ('3B', ?, ?, ?, ?, ?)""",
+                    (label, str(data.get("status") or "failed"), summary, int(data.get("response_time_ms") or 0), now_s),
+                )
+                row = conn.execute(
+                    """SELECT wi.*, cr.canonical_name AS resource_name
+                       FROM website_inspections wi
+                       LEFT JOIN central_resources cr ON cr.id = wi.registry_id
+                       WHERE wi.normalized_url = ?""",
+                    (norm_url,),
+                ).fetchone()
+                return _research_inspection_row_to_dict(row) or {}
+
+            saved = _with_retry(_do_save_insp)
+            _emit({"ok": True, "inspection": saved})
+            return
+
+        if op == "research_delete_inspection":
+            iid = int(payload.get("id") or 0)
+            def _do_del_insp() -> int:
+                cur = conn.execute("DELETE FROM website_inspections WHERE id = ?", (iid,))
+                return int(cur.rowcount)
+            deleted = _with_retry(_do_del_insp)
+            _emit({"ok": True, "deleted": deleted > 0})
+            return
+
+        if op == "research_log_run":
+            stage = str(payload.get("stage") or "3A")[:8]
+            label = str(payload.get("target_label") or "verification")[:160]
+            status = str(payload.get("status") or "ok")[:32]
+            summary = str(payload.get("summary") or "")[:300]
+            dur = int(payload.get("duration_ms") or 0)
+            now_s = int(time.time())
+            _with_retry(
+                lambda: conn.execute(
+                    "INSERT INTO research_lab_runs (stage, target_label, status, summary, duration_ms, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (stage, label, status, summary, dur, now_s),
+                )
+            )
+            _emit({"ok": True})
+            return
+
+        if op == "research_3c3d_overview":
+            repo_rows = conn.execute(
+                """SELECT ri.*, cr.canonical_name AS resource_name
+                   FROM repo_intelligence ri
+                   LEFT JOIN central_resources cr ON cr.id = ri.registry_id
+                   ORDER BY ri.last_checked_at DESC, ri.id DESC"""
+            ).fetchall()
+            repos = [_repo_intel_row_to_dict(r) for r in repo_rows]
+            counts_3c = {
+                "total": len(repos),
+                "analyzed": sum(1 for r in repos if r and r["status"] == "analyzed"),
+                "partial": sum(1 for r in repos if r and r["status"] == "partial"),
+                "failed": sum(1 for r in repos if r and r["status"] in ("failed", "blocked")),
+                "unavailable": sum(1 for r in repos if r and r["status"] == "unavailable"),
+                "with_readme": sum(1 for r in repos if r and (r.get("readme") or {}).get("present")),
+                "with_manifests": sum(1 for r in repos if r and len(r.get("manifests") or []) > 0),
+                "with_releases": sum(1 for r in repos if r and len(r.get("releases") or []) > 0),
+            }
+
+            rr_rows = conn.execute(
+                """SELECT rr.*, cr.canonical_name AS resource_name
+                   FROM resource_research rr
+                   LEFT JOIN central_resources cr ON cr.id = rr.registry_id
+                   ORDER BY rr.last_checked_at DESC, rr.id DESC"""
+            ).fetchall()
+            researched = [_resource_research_row_to_dict(r) for r in rr_rows]
+            counts_3d = {
+                "total": len(researched),
+                "researched": sum(1 for r in researched if r and r["status"] == "researched"),
+                "partial": sum(1 for r in researched if r and r["status"] == "partial"),
+                "failed": sum(1 for r in researched if r and r["status"] in ("failed", "blocked")),
+                "unavailable": sum(1 for r in researched if r and r["status"] == "unavailable"),
+                "non_repo": sum(1 for r in researched if r and r["resource_kind"] != "repository"),
+                "repo": sum(1 for r in researched if r and r["resource_kind"] == "repository"),
+            }
+            _emit({
+                "ok": True,
+                "repos": repos,
+                "counts_3c": counts_3c,
+                "research": researched,
+                "counts_3d": counts_3d,
+            })
+            return
+
+        if op == "repo_intel_get":
+            rid = int(payload.get("id") or 0)
+            ckey = str(payload.get("canonical_key") or "").strip()
+            if rid > 0:
+                row = conn.execute(
+                    """SELECT ri.*, cr.canonical_name AS resource_name
+                       FROM repo_intelligence ri
+                       LEFT JOIN central_resources cr ON cr.id = ri.registry_id
+                       WHERE ri.id = ?""",
+                    (rid,),
+                ).fetchone()
+            elif ckey:
+                row = conn.execute(
+                    """SELECT ri.*, cr.canonical_name AS resource_name
+                       FROM repo_intelligence ri
+                       LEFT JOIN central_resources cr ON cr.id = ri.registry_id
+                       WHERE ri.canonical_key = ?""",
+                    (ckey,),
+                ).fetchone()
+            else:
+                row = None
+            _emit({"ok": True, "repo": _repo_intel_row_to_dict(row)})
+            return
+
+        if op == "repo_intel_save":
+            data = payload.get("repo") or {}
+            ckey = str(data.get("canonical_key") or "").strip()
+            if not ckey:
+                _emit({"error": "canonical_key is required.", "code": "invalid_input"}, 4)
+                return
+            now_s = int(time.time())
+
+            def _do_save_repo() -> dict[str, Any]:
+                prev = conn.execute("SELECT * FROM repo_intelligence WHERE canonical_key = ?", (ckey,)).fetchone()
+                attempts = int(prev["attempt_count"] or 0) + 1 if prev is not None else 1
+                created_at = int(prev["created_at"]) if prev is not None else now_s
+                reg_id = data.get("registry_id")
+                if reg_id is None and prev is not None:
+                    reg_id = prev["registry_id"]
+                if reg_id is not None:
+                    exists_r = conn.execute("SELECT id FROM central_resources WHERE id = ?", (int(reg_id),)).fetchone()
+                    if exists_r is None:
+                        reg_id = None
+                conn.execute(
+                    """INSERT INTO repo_intelligence (
+                           registry_id, repo_host, owner, repo, canonical_key, input_url, final_url, status,
+                           default_branch, description, homepage_url, license_spdx, license_name,
+                           stars, forks, open_issues, watchers, archived, fork,
+                           pushed_at, created_at_remote, updated_at_remote,
+                           languages_json, topics_json, readme_json, manifests_json,
+                           releases_json, activity_json, related_resources_json, provenance_json,
+                           error_message, error_kind, rate_limit_remaining, rate_limit_reset,
+                           cache_expires_at, analyzed_at, last_checked_at, preserved_previous,
+                           attempt_count, response_time_ms, created_at, updated_at
+                       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       ON CONFLICT(canonical_key) DO UPDATE SET
+                           registry_id=excluded.registry_id,
+                           repo_host=excluded.repo_host,
+                           owner=excluded.owner,
+                           repo=excluded.repo,
+                           input_url=excluded.input_url,
+                           final_url=excluded.final_url,
+                           status=excluded.status,
+                           default_branch=excluded.default_branch,
+                           description=excluded.description,
+                           homepage_url=excluded.homepage_url,
+                           license_spdx=excluded.license_spdx,
+                           license_name=excluded.license_name,
+                           stars=excluded.stars,
+                           forks=excluded.forks,
+                           open_issues=excluded.open_issues,
+                           watchers=excluded.watchers,
+                           archived=excluded.archived,
+                           fork=excluded.fork,
+                           pushed_at=excluded.pushed_at,
+                           created_at_remote=excluded.created_at_remote,
+                           updated_at_remote=excluded.updated_at_remote,
+                           languages_json=excluded.languages_json,
+                           topics_json=excluded.topics_json,
+                           readme_json=excluded.readme_json,
+                           manifests_json=excluded.manifests_json,
+                           releases_json=excluded.releases_json,
+                           activity_json=excluded.activity_json,
+                           related_resources_json=excluded.related_resources_json,
+                           provenance_json=excluded.provenance_json,
+                           error_message=excluded.error_message,
+                           error_kind=excluded.error_kind,
+                           rate_limit_remaining=excluded.rate_limit_remaining,
+                           rate_limit_reset=excluded.rate_limit_reset,
+                           cache_expires_at=excluded.cache_expires_at,
+                           analyzed_at=excluded.analyzed_at,
+                           last_checked_at=excluded.last_checked_at,
+                           preserved_previous=excluded.preserved_previous,
+                           attempt_count=excluded.attempt_count,
+                           response_time_ms=excluded.response_time_ms,
+                           updated_at=excluded.updated_at""",
+                    (
+                        reg_id,
+                        str(data.get("repo_host") or "github"),
+                        str(data.get("owner") or ""),
+                        str(data.get("repo") or ""),
+                        ckey,
+                        str(data.get("input_url") or ""),
+                        data.get("final_url"),
+                        str(data.get("status") or "failed"),
+                        data.get("default_branch"),
+                        data.get("description"),
+                        data.get("homepage_url"),
+                        data.get("license_spdx"),
+                        data.get("license_name"),
+                        data.get("stars"),
+                        data.get("forks"),
+                        data.get("open_issues"),
+                        data.get("watchers"),
+                        1 if data.get("archived") else 0,
+                        1 if data.get("fork") else 0,
+                        data.get("pushed_at"),
+                        data.get("created_at_remote"),
+                        data.get("updated_at_remote"),
+                        json.dumps(data.get("languages") or {}, ensure_ascii=False),
+                        json.dumps(data.get("topics") or [], ensure_ascii=False),
+                        json.dumps(data.get("readme") or {}, ensure_ascii=False),
+                        json.dumps(data.get("manifests") or [], ensure_ascii=False),
+                        json.dumps(data.get("releases") or [], ensure_ascii=False),
+                        json.dumps(data.get("activity") or {}, ensure_ascii=False),
+                        json.dumps(data.get("related_resources") or [], ensure_ascii=False),
+                        json.dumps(data.get("provenance") or {}, ensure_ascii=False),
+                        data.get("error_message"),
+                        data.get("error_kind"),
+                        data.get("rate_limit_remaining"),
+                        data.get("rate_limit_reset"),
+                        data.get("cache_expires_at"),
+                        data.get("analyzed_at"),
+                        int(data.get("last_checked_at") or now_s),
+                        1 if data.get("preserved_previous") else 0,
+                        attempts,
+                        data.get("response_time_ms"),
+                        created_at,
+                        now_s,
+                    ),
+                )
+                label = ckey[:160]
+                summary = str(payload.get("summary") or f"Repo intelligence {data.get('status')}")[:300]
+                conn.execute(
+                    """INSERT INTO research_lab_runs (stage, target_label, status, summary, duration_ms, created_at)
+                       VALUES ('3C', ?, ?, ?, ?, ?)""",
+                    (label, str(data.get("status") or "failed"), summary, int(data.get("response_time_ms") or 0), now_s),
+                )
+                row = conn.execute(
+                    """SELECT ri.*, cr.canonical_name AS resource_name
+                       FROM repo_intelligence ri
+                       LEFT JOIN central_resources cr ON cr.id = ri.registry_id
+                       WHERE ri.canonical_key = ?""",
+                    (ckey,),
+                ).fetchone()
+                return _repo_intel_row_to_dict(row) or {}
+
+            saved = _with_retry(_do_save_repo)
+            _emit({"ok": True, "repo": saved})
+            return
+
+        if op == "repo_intel_delete":
+            rid = int(payload.get("id") or 0)
+            def _do_del_repo() -> int:
+                return int(conn.execute("DELETE FROM repo_intelligence WHERE id = ?", (rid,)).rowcount)
+            deleted = _with_retry(_do_del_repo)
+            _emit({"ok": True, "deleted": deleted > 0})
+            return
+
+        if op == "resource_research_vault_context":
+            reg_id = int(payload.get("registry_id") or 0)
+            row = conn.execute(
+                """SELECT id, canonical_name, canonical_url, domain, resource_type, category, subcategory,
+                          origin_scope, curation_status, curator_notes, user_tags_json,
+                          source_count, entity_count
+                   FROM central_resources
+                   WHERE id = ? AND merged_into_id IS NULL AND deleted_at IS NULL""",
+                (reg_id,),
+            ).fetchone()
+            if row is None:
+                _emit({"ok": True, "found": False, "context": None})
+                return
+            aliases = [
+                r[0] for r in conn.execute(
+                    "SELECT alias_value FROM central_resource_aliases WHERE registry_id = ? LIMIT 15",
+                    (reg_id,),
+                ).fetchall()
+            ]
+            sources = [
+                {
+                    "source_kind": str(r[0] or "vault"),
+                    "source_ref": f"source:{r[1]}" if r[1] is not None else (f"capture:{r[2]}" if r[2] is not None else f"record:{r[3]}"),
+                    "origin_scope": str(r[0] or "vault"),
+                }
+                for r in conn.execute(
+                    "SELECT stage_origin, source_id, capture_id, origin_record_id FROM central_resource_source_links WHERE registry_id = ? LIMIT 15",
+                    (reg_id,),
+                ).fetchall()
+            ]
+            ev_count = int(conn.execute(
+                "SELECT count(*) FROM resource_evidence_map WHERE registry_id = ?", (reg_id,)
+            ).fetchone()[0])
+            enr_row = conn.execute(
+                "SELECT status, official_title, description, license, language, enrichment_source FROM resource_enrichments WHERE registry_id = ?",
+                (reg_id,),
+            ).fetchone()
+            related_rows = conn.execute(
+                """SELECT cr.id, cr.canonical_name, cr.canonical_url, cr.resource_type, cr.domain
+                   FROM central_resources cr
+                   WHERE cr.id != ? AND cr.merged_into_id IS NULL AND cr.deleted_at IS NULL
+                     AND (
+                       (cr.domain IS NOT NULL AND cr.domain != '' AND cr.domain = ?)
+                       OR (cr.category = ? AND cr.subcategory = ?)
+                     )
+                   LIMIT 8""",
+                (reg_id, row["domain"] or "", row["category"], row["subcategory"]),
+            ).fetchall()
+            context = {
+                "registry_id": int(row["id"]),
+                "canonical_name": row["canonical_name"],
+                "canonical_url": row["canonical_url"],
+                "domain": row["domain"],
+                "resource_type": row["resource_type"],
+                "category": row["category"],
+                "subcategory": row["subcategory"],
+                "origin_scope": row["origin_scope"],
+                "curation_status": row["curation_status"],
+                "curator_notes": row["curator_notes"],
+                "user_tags": _safe_json_loads(row["user_tags_json"], []),
+                "aliases": aliases,
+                "source_links": sources,
+                "evidence_count": ev_count,
+                "enrichment_snapshot": {
+                    "status": enr_row["status"],
+                    "official_title": enr_row["official_title"],
+                    "description": enr_row["description"],
+                    "license": enr_row["license"],
+                    "language": enr_row["language"],
+                    "source": enr_row["enrichment_source"],
+                } if enr_row is not None else None,
+                "related_in_vault": [
+                    {
+                        "registry_id": int(rr["id"]),
+                        "name": rr["canonical_name"],
+                        "url": rr["canonical_url"],
+                        "type": rr["resource_type"],
+                        "domain": rr["domain"],
+                    }
+                    for rr in related_rows
+                ],
+            }
+            _emit({"ok": True, "found": True, "context": context})
+            return
+
+        if op == "resource_research_get":
+            rid = int(payload.get("id") or 0)
+            rkey = str(payload.get("research_key") or "").strip()
+            if rid > 0:
+                row = conn.execute(
+                    """SELECT rr.*, cr.canonical_name AS resource_name
+                       FROM resource_research rr
+                       LEFT JOIN central_resources cr ON cr.id = rr.registry_id
+                       WHERE rr.id = ?""",
+                    (rid,),
+                ).fetchone()
+            elif rkey:
+                row = conn.execute(
+                    """SELECT rr.*, cr.canonical_name AS resource_name
+                       FROM resource_research rr
+                       LEFT JOIN central_resources cr ON cr.id = rr.registry_id
+                       WHERE rr.research_key = ?""",
+                    (rkey,),
+                ).fetchone()
+            else:
+                row = None
+            _emit({"ok": True, "research": _resource_research_row_to_dict(row)})
+            return
+
+        if op == "resource_research_save":
+            data = payload.get("research") or {}
+            rkey = str(data.get("research_key") or "").strip()
+            if not rkey:
+                _emit({"error": "research_key is required.", "code": "invalid_input"}, 4)
+                return
+            now_s = int(time.time())
+
+            def _do_save_rr() -> dict[str, Any]:
+                prev = conn.execute("SELECT * FROM resource_research WHERE research_key = ?", (rkey,)).fetchone()
+                attempts = int(prev["attempt_count"] or 0) + 1 if prev is not None else 1
+                created_at = int(prev["created_at"]) if prev is not None else now_s
+                reg_id = data.get("registry_id")
+                if reg_id is None and prev is not None:
+                    reg_id = prev["registry_id"]
+                if reg_id is not None:
+                    exists_r = conn.execute("SELECT id FROM central_resources WHERE id = ?", (int(reg_id),)).fetchone()
+                    if exists_r is None:
+                        reg_id = None
+                conn.execute(
+                    """INSERT INTO resource_research (
+                           registry_id, resource_kind, research_key, canonical_name,
+                           target_url, final_url, domain, status,
+                           summary_json, sources_json, documentation_json, key_facts_json,
+                           related_resources_json, vault_context_json, gaps_json, provenance_json,
+                           error_message, error_kind, cache_expires_at, researched_at,
+                           last_checked_at, preserved_previous, attempt_count, response_time_ms,
+                           created_at, updated_at
+                       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       ON CONFLICT(research_key) DO UPDATE SET
+                           registry_id=excluded.registry_id,
+                           resource_kind=excluded.resource_kind,
+                           canonical_name=excluded.canonical_name,
+                           target_url=excluded.target_url,
+                           final_url=excluded.final_url,
+                           domain=excluded.domain,
+                           status=excluded.status,
+                           summary_json=excluded.summary_json,
+                           sources_json=excluded.sources_json,
+                           documentation_json=excluded.documentation_json,
+                           key_facts_json=excluded.key_facts_json,
+                           related_resources_json=excluded.related_resources_json,
+                           vault_context_json=excluded.vault_context_json,
+                           gaps_json=excluded.gaps_json,
+                           provenance_json=excluded.provenance_json,
+                           error_message=excluded.error_message,
+                           error_kind=excluded.error_kind,
+                           cache_expires_at=excluded.cache_expires_at,
+                           researched_at=excluded.researched_at,
+                           last_checked_at=excluded.last_checked_at,
+                           preserved_previous=excluded.preserved_previous,
+                           attempt_count=excluded.attempt_count,
+                           response_time_ms=excluded.response_time_ms,
+                           updated_at=excluded.updated_at""",
+                    (
+                        reg_id,
+                        str(data.get("resource_kind") or "unknown"),
+                        rkey,
+                        str(data.get("canonical_name") or rkey)[:240],
+                        data.get("target_url"),
+                        data.get("final_url"),
+                        data.get("domain"),
+                        str(data.get("status") or "failed"),
+                        json.dumps(data.get("summary") or {}, ensure_ascii=False),
+                        json.dumps(data.get("sources") or [], ensure_ascii=False),
+                        json.dumps(data.get("documentation") or {}, ensure_ascii=False),
+                        json.dumps(data.get("key_facts") or [], ensure_ascii=False),
+                        json.dumps(data.get("related_resources") or [], ensure_ascii=False),
+                        json.dumps(data.get("vault_context") or {}, ensure_ascii=False),
+                        json.dumps(data.get("gaps") or [], ensure_ascii=False),
+                        json.dumps(data.get("provenance") or {}, ensure_ascii=False),
+                        data.get("error_message"),
+                        data.get("error_kind"),
+                        data.get("cache_expires_at"),
+                        data.get("researched_at"),
+                        int(data.get("last_checked_at") or now_s),
+                        1 if data.get("preserved_previous") else 0,
+                        attempts,
+                        data.get("response_time_ms"),
+                        created_at,
+                        now_s,
+                    ),
+                )
+                label = str(data.get("canonical_name") or rkey)[:160]
+                summary = str(payload.get("summary") or f"Resource research {data.get('status')}")[:300]
+                conn.execute(
+                    """INSERT INTO research_lab_runs (stage, target_label, status, summary, duration_ms, created_at)
+                       VALUES ('3D', ?, ?, ?, ?, ?)""",
+                    (label, str(data.get("status") or "failed"), summary, int(data.get("response_time_ms") or 0), now_s),
+                )
+                row = conn.execute(
+                    """SELECT rr.*, cr.canonical_name AS resource_name
+                       FROM resource_research rr
+                       LEFT JOIN central_resources cr ON cr.id = rr.registry_id
+                       WHERE rr.research_key = ?""",
+                    (rkey,),
+                ).fetchone()
+                return _resource_research_row_to_dict(row) or {}
+
+            saved = _with_retry(_do_save_rr)
+            _emit({"ok": True, "research": saved})
+            return
+
+        if op == "resource_research_delete":
+            rid = int(payload.get("id") or 0)
+            def _do_del_rr() -> int:
+                return int(conn.execute("DELETE FROM resource_research WHERE id = ?", (rid,)).rowcount)
+            deleted = _with_retry(_do_del_rr)
+            _emit({"ok": True, "deleted": deleted > 0})
+            return
+
+        # ── Stage 3E: Claim Extraction & Verification ──
+        if op == "claims_overview":
+            include_synthetic = bool(payload.get("include_synthetic", True))
+            where_sql = "" if include_synthetic else "WHERE is_synthetic = 0"
+            claim_rows = conn.execute(
+                f"""SELECT * FROM extracted_claims {where_sql}
+                    ORDER BY
+                      CASE verification_status
+                        WHEN 'contradicted' THEN 0
+                        WHEN 'mixed' THEN 1
+                        WHEN 'supported' THEN 2
+                        WHEN 'insufficient_evidence' THEN 3
+                        ELSE 4
+                      END,
+                      updated_at DESC, id DESC
+                    LIMIT 400"""
+            ).fetchall()
+            latest_by_claim: dict[int, dict[str, Any]] = {}
+            if claim_rows:
+                ids = [int(r["id"]) for r in claim_rows]
+                placeholders = ",".join("?" for _ in ids)
+                vrows = conn.execute(
+                    f"""SELECT v.* FROM claim_verifications v
+                        INNER JOIN (
+                            SELECT claim_id, MAX(id) AS max_id
+                            FROM claim_verifications
+                            WHERE claim_id IN ({placeholders})
+                            GROUP BY claim_id
+                        ) latest ON latest.max_id = v.id""",
+                    ids,
+                ).fetchall()
+                for vr in vrows:
+                    vd = _claim_verification_row_to_dict(vr)
+                    if vd is not None:
+                        latest_by_claim[int(vr["claim_id"])] = vd
+            claims = [_claim_row_to_dict(r, latest_by_claim.get(int(r["id"]))) for r in claim_rows]
+            # Counts across ALL rows so UI always has honest totals
+            all_rows = conn.execute("SELECT verification_status, claim_type, source_kind, is_synthetic FROM extracted_claims").fetchall()
+            by_status = {"supported": 0, "contradicted": 0, "mixed": 0, "insufficient_evidence": 0, "unverified": 0}
+            by_type: dict[str, int] = {}
+            by_source: dict[str, int] = {}
+            real_count = 0
+            synthetic_count = 0
+            for ar in all_rows:
+                st = str(ar["verification_status"] or "unverified")
+                by_status[st] = by_status.get(st, 0) + 1
+                ct = str(ar["claim_type"] or "general")
+                by_type[ct] = by_type.get(ct, 0) + 1
+                sk = str(ar["source_kind"] or "other")
+                by_source[sk] = by_source.get(sk, 0) + 1
+                if int(ar["is_synthetic"] or 0) == 1:
+                    synthetic_count += 1
+                else:
+                    real_count += 1
+            verifications_total = int(conn.execute("SELECT count(*) FROM claim_verifications").fetchone()[0])
+            source_inventory = {
+                "captures": int(conn.execute("SELECT count(*) FROM captures").fetchone()[0]),
+                "items": int(conn.execute("SELECT count(*) FROM item").fetchone()[0]),
+                "content_understanding": int(conn.execute("SELECT count(*) FROM content_understanding").fetchone()[0]),
+                "repo_doc_extractions": int(conn.execute("SELECT count(*) FROM repo_doc_extractions").fetchone()[0]),
+                "web_extractions": int(conn.execute("SELECT count(*) FROM web_extractions").fetchone()[0]),
+                "repo_intelligence": int(conn.execute("SELECT count(*) FROM repo_intelligence").fetchone()[0]),
+                "website_inspections": int(conn.execute("SELECT count(*) FROM website_inspections").fetchone()[0]),
+                "resource_research": int(conn.execute("SELECT count(*) FROM resource_research").fetchone()[0]),
+                "resource_enrichments": int(conn.execute("SELECT count(*) FROM resource_enrichments").fetchone()[0]),
+                "evidence_map": int(conn.execute("SELECT count(*) FROM resource_evidence_map").fetchone()[0]),
+                "evidence_conflicts": int(conn.execute("SELECT count(*) FROM evidence_conflicts").fetchone()[0]),
+            }
+            _emit({
+                "ok": True,
+                "claims": claims,
+                "counts": {
+                    "total": len(all_rows),
+                    "real": real_count,
+                    "synthetic": synthetic_count,
+                    "verifications_total": verifications_total,
+                    "by_status": by_status,
+                    "by_type": by_type,
+                    "by_source": by_source,
+                },
+                "source_inventory": source_inventory,
+            })
+            return
+
+        if op == "claims_evidence_corpus":
+            captures = [
+                dict(r) for r in conn.execute(
+                    "SELECT id, input_kind, original_url, title, notes, status, linked_shortcode, created_at FROM captures ORDER BY id ASC"
+                ).fetchall()
+            ]
+            items = [
+                dict(r) for r in conn.execute(
+                    "SELECT shortcode, permalink, author, author_name, caption, transcript, ocr_text, summary, primary_tag, asr_language FROM item ORDER BY shortcode ASC"
+                ).fetchall()
+            ]
+            understanding = [
+                dict(r) for r in conn.execute(
+                    "SELECT id, source_id, capture_id, status, headline, brief_summary, detailed_summary, summary_provider, ner_provider, analyzed_at FROM content_understanding ORDER BY id ASC"
+                ).fetchall()
+            ]
+            source_meta = [
+                dict(r) for r in conn.execute(
+                    "SELECT id, source_id, capture_id, status, provider, title, description, author, site_name, canonical_url, final_url, published_at, language FROM source_metadata ORDER BY id ASC"
+                ).fetchall()
+            ]
+            repo_docs = [
+                dict(r) for r in conn.execute(
+                    "SELECT id, source_id, capture_id, kind, status, provider, title, description, owner_or_author, license, default_branch, canonical_url, final_url, excerpt, clean_text, extracted_at FROM repo_doc_extractions ORDER BY id ASC"
+                ).fetchall()
+            ]
+            web_exts = [
+                dict(r) for r in conn.execute(
+                    "SELECT id, source_id, capture_id, status, provider, title, author, site_name, canonical_url, final_url, excerpt, clean_text, extracted_at FROM web_extractions ORDER BY id ASC"
+                ).fetchall()
+            ]
+            repos = [
+                _repo_intel_row_to_dict(r)
+                for r in conn.execute("SELECT * FROM repo_intelligence ORDER BY id ASC").fetchall()
+            ]
+            inspections = [
+                {
+                    "id": int(r["id"]),
+                    "registry_id": int(r["registry_id"]) if r["registry_id"] is not None else None,
+                    "input_url": r["input_url"],
+                    "final_url": r["final_url"],
+                    "domain": r["domain"],
+                    "status": r["status"],
+                    "http_status": r["http_status"],
+                    "metadata": _safe_json_loads(r["metadata_json"], {}),
+                    "content": _safe_json_loads(r["content_json"], {}),
+                    "structured_data": _safe_json_loads(r["structured_data_json"], {}),
+                    "inspected_at": r["inspected_at"],
+                }
+                for r in conn.execute("SELECT * FROM website_inspections ORDER BY id ASC").fetchall()
+            ]
+            researches = [
+                _resource_research_row_to_dict(r)
+                for r in conn.execute("SELECT * FROM resource_research ORDER BY id ASC").fetchall()
+            ]
+            enrichments = [
+                {
+                    "id": int(r["id"]),
+                    "registry_id": int(r["registry_id"]),
+                    "status": r["status"],
+                    "enrichment_source": r["enrichment_source"],
+                    "target_url": r["target_url"],
+                    "final_url": r["final_url"],
+                    "domain": r["domain"],
+                    "official_title": r["official_title"],
+                    "site_name": r["site_name"],
+                    "description": r["description"],
+                    "author": r["author"],
+                    "license": r["license"],
+                    "language": r["language"],
+                    "last_checked_at": r["last_checked_at"],
+                }
+                for r in conn.execute("SELECT * FROM resource_enrichments ORDER BY id ASC").fetchall()
+            ]
+            evidence_map = [
+                dict(r) for r in conn.execute(
+                    """SELECT em.id, em.registry_id, cr.canonical_name, cr.canonical_url, cr.domain,
+                              em.source_id, em.capture_id, em.stage_origin, em.mention_kind,
+                              em.location_type, em.location_value, em.verbatim_snippet, em.context_window,
+                              em.confidence_score, em.quality_flag, em.status
+                       FROM resource_evidence_map em
+                       LEFT JOIN central_resources cr ON cr.id = em.registry_id
+                       WHERE em.verbatim_snippet IS NOT NULL AND length(trim(em.verbatim_snippet)) >= 12
+                       ORDER BY em.id ASC
+                       LIMIT 400"""
+                ).fetchall()
+            ]
+            conflicts = [
+                dict(r) for r in conn.execute(
+                    """SELECT ec.id, ec.registry_id, cr.canonical_name, ec.conflict_type, ec.severity,
+                              ec.left_value, ec.right_value, ec.explanation, ec.status
+                       FROM evidence_conflicts ec
+                       LEFT JOIN central_resources cr ON cr.id = ec.registry_id
+                       ORDER BY ec.id ASC
+                       LIMIT 120"""
+                ).fetchall()
+            ]
+            _emit({
+                "ok": True,
+                "corpus": {
+                    "captures": captures,
+                    "items": items,
+                    "content_understanding": understanding,
+                    "source_metadata": source_meta,
+                    "repo_doc_extractions": repo_docs,
+                    "web_extractions": web_exts,
+                    "repo_intelligence": repos,
+                    "website_inspections": inspections,
+                    "resource_research": researches,
+                    "resource_enrichments": enrichments,
+                    "evidence_map": evidence_map,
+                    "evidence_conflicts": conflicts,
+                },
+            })
+            return
+
+        if op == "claims_upsert_batch":
+            entries = payload.get("claims") or []
+            if not isinstance(entries, list):
+                _emit({"error": "claims must be a list", "code": "invalid_payload"}, 2)
+                return
+            now = int(time.time())
+
+            def _do_upsert_claims() -> dict[str, Any]:
+                inserted = 0
+                updated = 0
+                upserted_ids: list[int] = []
+                for c in entries:
+                    ckey = str(c.get("claim_key") or "").strip()
+                    if not ckey:
+                        continue
+                    existing = conn.execute(
+                        "SELECT id FROM extracted_claims WHERE claim_key = ?", (ckey,)
+                    ).fetchone()
+                    slot_json = json.dumps(c.get("structured_slot")) if c.get("structured_slot") is not None else None
+                    prov_json = json.dumps(c.get("provenance") or {})
+                    if existing is None:
+                        cur = conn.execute(
+                            """INSERT INTO extracted_claims (
+                                claim_key, registry_id, subject_name, claim_text, exact_source_text,
+                                claim_type, polarity, source_kind, source_table, source_record_id,
+                                source_url, independence_group, location_context, extraction_method,
+                                extraction_confidence, structured_slot_json, provenance_json,
+                                verification_status, is_synthetic, extracted_at, created_at, updated_at
+                            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            (
+                                ckey,
+                                c.get("registry_id"),
+                                str(c.get("subject_name") or "Unknown"),
+                                str(c.get("claim_text") or "")[:1200],
+                                str(c.get("exact_source_text") or "")[:2000],
+                                str(c.get("claim_type") or "general"),
+                                str(c.get("polarity") or "affirmative"),
+                                str(c.get("source_kind") or "manual_input"),
+                                str(c.get("source_table") or "manual"),
+                                str(c.get("source_record_id")) if c.get("source_record_id") is not None else None,
+                                str(c.get("source_url")) if c.get("source_url") else None,
+                                str(c.get("independence_group") or f"claim:{ckey[:16]}"),
+                                str(c.get("location_context") or "")[:240],
+                                str(c.get("extraction_method") or "rule"),
+                                float(c.get("extraction_confidence") or 0.7),
+                                slot_json,
+                                prov_json,
+                                str(c.get("verification_status") or "unverified"),
+                                1 if c.get("is_synthetic") else 0,
+                                int(c.get("extracted_at") or now),
+                                now,
+                                now,
+                            ),
+                        )
+                        inserted += 1
+                        upserted_ids.append(int(cur.lastrowid))
+                    else:
+                        conn.execute(
+                            """UPDATE extracted_claims SET
+                                registry_id = COALESCE(?, registry_id),
+                                subject_name = ?,
+                                claim_text = ?,
+                                exact_source_text = ?,
+                                claim_type = ?,
+                                polarity = ?,
+                                source_url = COALESCE(?, source_url),
+                                independence_group = ?,
+                                location_context = ?,
+                                extraction_method = ?,
+                                extraction_confidence = ?,
+                                structured_slot_json = ?,
+                                provenance_json = ?,
+                                updated_at = ?
+                               WHERE id = ?""",
+                            (
+                                c.get("registry_id"),
+                                str(c.get("subject_name") or "Unknown"),
+                                str(c.get("claim_text") or "")[:1200],
+                                str(c.get("exact_source_text") or "")[:2000],
+                                str(c.get("claim_type") or "general"),
+                                str(c.get("polarity") or "affirmative"),
+                                str(c.get("source_url")) if c.get("source_url") else None,
+                                str(c.get("independence_group") or f"claim:{ckey[:16]}"),
+                                str(c.get("location_context") or "")[:240],
+                                str(c.get("extraction_method") or "rule"),
+                                float(c.get("extraction_confidence") or 0.7),
+                                slot_json,
+                                prov_json,
+                                now,
+                                int(existing["id"]),
+                            ),
+                        )
+                        updated += 1
+                        upserted_ids.append(int(existing["id"]))
+                total = int(conn.execute("SELECT count(*) FROM extracted_claims").fetchone()[0])
+                return {"inserted": inserted, "updated": updated, "ids": upserted_ids, "total": total}
+
+            res = _with_retry(_do_upsert_claims)
+            _emit({"ok": True, **res})
+            return
+
+        if op == "claim_get":
+            cid = int(payload.get("id") or 0)
+            row = conn.execute("SELECT * FROM extracted_claims WHERE id = ?", (cid,)).fetchone()
+            if row is None:
+                _emit({"ok": True, "claim": None, "history": []})
+                return
+            vrows = conn.execute(
+                "SELECT * FROM claim_verifications WHERE claim_id = ? ORDER BY id DESC LIMIT 20",
+                (cid,),
+            ).fetchall()
+            history = [_claim_verification_row_to_dict(vr) for vr in vrows]
+            latest = history[0] if history else None
+            _emit({"ok": True, "claim": _claim_row_to_dict(row, latest), "history": history})
+            return
+
+        if op == "claim_save_verification":
+            cid = int(payload.get("claim_id") or 0)
+            v = payload.get("verification") or {}
+            now = int(time.time())
+
+            def _do_save_verif() -> dict[str, Any]:
+                row = conn.execute("SELECT id FROM extracted_claims WHERE id = ?", (cid,)).fetchone()
+                if row is None:
+                    return {}
+                verdict = str(v.get("verdict") or "insufficient_evidence")
+                confidence = float(v.get("confidence") or 0.0)
+                sup_g = int(v.get("supporting_groups") or 0)
+                con_g = int(v.get("contradicting_groups") or 0)
+                same_orig = int(v.get("same_origin_count") or 0)
+                dup_cnt = int(v.get("duplicate_count") or 0)
+                insuff_cnt = int(v.get("insufficient_count") or 0)
+                cur = conn.execute(
+                    """INSERT INTO claim_verifications (
+                        claim_id, verdict, confidence, supporting_groups, contradicting_groups,
+                        same_origin_count, duplicate_count, insufficient_count,
+                        evidence_matches_json, reasoning_steps_json, uncertainty_notes_json,
+                        cache_key, cache_expires_at, verified_at, processing_ms, is_offline_only
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        cid,
+                        verdict,
+                        confidence,
+                        sup_g,
+                        con_g,
+                        same_orig,
+                        dup_cnt,
+                        insuff_cnt,
+                        json.dumps(v.get("evidence_matches") or []),
+                        json.dumps(v.get("reasoning_steps") or []),
+                        json.dumps(v.get("uncertainty_notes") or []),
+                        v.get("cache_key"),
+                        v.get("cache_expires_at"),
+                        int(v.get("verified_at") or now),
+                        int(v.get("processing_ms") or 0),
+                        1 if v.get("is_offline_only", True) else 0,
+                    ),
+                )
+                vid = int(cur.lastrowid)
+                conn.execute(
+                    """UPDATE extracted_claims SET
+                        verification_status = ?,
+                        verification_confidence = ?,
+                        verification_explanation = ?,
+                        supporting_groups = ?,
+                        contradicting_groups = ?,
+                        duplicate_evidence_count = ?,
+                        same_origin_count = ?,
+                        last_verified_at = ?,
+                        updated_at = ?
+                       WHERE id = ?""",
+                    (
+                        verdict,
+                        confidence,
+                        str(v.get("explanation") or "")[:1500],
+                        sup_g,
+                        con_g,
+                        dup_cnt,
+                        same_orig,
+                        int(v.get("verified_at") or now),
+                        now,
+                        cid,
+                    ),
+                )
+                crow = conn.execute("SELECT * FROM extracted_claims WHERE id = ?", (cid,)).fetchone()
+                vrow = conn.execute("SELECT * FROM claim_verifications WHERE id = ?", (vid,)).fetchone()
+                return {
+                    "claim": _claim_row_to_dict(crow, _claim_verification_row_to_dict(vrow)),
+                    "verification": _claim_verification_row_to_dict(vrow),
+                }
+
+            saved = _with_retry(_do_save_verif)
+            if not saved:
+                _emit({"error": "Claim not found", "code": "not_found"}, 4)
+                return
+            _emit({"ok": True, **saved})
+            return
+
+        if op == "claim_delete":
+            cid = int(payload.get("id") or 0)
+            def _do_del_claim() -> int:
+                return int(conn.execute("DELETE FROM extracted_claims WHERE id = ?", (cid,)).rowcount)
+            deleted = _with_retry(_do_del_claim)
+            _emit({"ok": True, "deleted": deleted > 0})
+            return
+
+        if op == "claims_clear_synthetic":
+            def _do_clear_synth() -> int:
+                return int(conn.execute("DELETE FROM extracted_claims WHERE is_synthetic = 1").rowcount)
+            deleted = _with_retry(_do_clear_synth)
+            _emit({"ok": True, "deleted": deleted})
+            return
+
+        # ── Stage 3F: Trust Assessment, Citations & Contradiction Resolution ──
+        if op == "trust_overview":
+            assessments = [
+                _trust_row_to_dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM source_trust_assessments ORDER BY trust_score DESC, id ASC LIMIT 300"
+                ).fetchall()
+            ]
+            citations = [
+                _citation_row_to_dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM evidence_citations ORDER BY id DESC LIMIT 300"
+                ).fetchall()
+            ]
+            resolutions = [
+                _conflict_res_row_to_dict(r)
+                for r in conn.execute(
+                    """SELECT * FROM contradiction_resolutions
+                       ORDER BY CASE resolution_status WHEN 'unresolved' THEN 0 ELSE 1 END, updated_at DESC, id DESC
+                       LIMIT 300"""
+                ).fetchall()
+            ]
+            by_tier: dict[str, int] = {}
+            avg_score = 0.0
+            for a in assessments:
+                t = str(a["trust_tier"])
+                by_tier[t] = by_tier.get(t, 0) + 1
+                avg_score += float(a["trust_score"])
+            avg_score = round(avg_score / len(assessments), 1) if assessments else 0.0
+            unresolved_cnt = sum(1 for c in resolutions if c["resolution_status"] == "unresolved")
+            resolved_cnt = len(resolutions) - unresolved_cnt
+            _emit({
+                "ok": True,
+                "assessments": assessments,
+                "citations": citations,
+                "conflicts": resolutions,
+                "counts": {
+                    "assessments_total": len(assessments),
+                    "avg_trust_score": avg_score,
+                    "by_tier": by_tier,
+                    "citations_total": len(citations),
+                    "conflicts_total": len(resolutions),
+                    "conflicts_unresolved": unresolved_cnt,
+                    "conflicts_resolved": resolved_cnt,
+                },
+            })
+            return
+
+        if op == "trust_corpus":
+            claims = []
+            for r in conn.execute("SELECT * FROM extracted_claims ORDER BY id ASC").fetchall():
+                vr = conn.execute(
+                    "SELECT * FROM claim_verifications WHERE claim_id = ? ORDER BY id DESC LIMIT 1",
+                    (int(r["id"]),),
+                ).fetchone()
+                claims.append(_claim_row_to_dict(r, _claim_verification_row_to_dict(vr)))
+            ev_conflicts = [
+                dict(r)
+                for r in conn.execute(
+                    """SELECT ec.id, ec.registry_id, cr.canonical_name, ec.conflict_type, ec.severity,
+                              ec.left_value, ec.right_value, ec.explanation, ec.status
+                       FROM evidence_conflicts ec
+                       LEFT JOIN central_resources cr ON cr.id = ec.registry_id
+                       ORDER BY ec.id ASC LIMIT 120"""
+                ).fetchall()
+            ]
+            resources = [
+                {
+                    "id": int(r["id"]),
+                    "canonical_name": r["canonical_name"],
+                    "canonical_url": r["canonical_url"],
+                    "domain": r["domain"],
+                    "resource_type": r["resource_type"],
+                    "category": r["category"],
+                }
+                for r in conn.execute(
+                    "SELECT id, canonical_name, canonical_url, domain, resource_type, category FROM central_resources WHERE deleted_at IS NULL AND merged_into_id IS NULL ORDER BY id ASC"
+                ).fetchall()
+            ]
+            enrichments = [
+                {
+                    "id": int(r["id"]),
+                    "registry_id": int(r["registry_id"]),
+                    "status": r["status"],
+                    "enrichment_source": r["enrichment_source"],
+                    "target_url": r["target_url"],
+                    "final_url": r["final_url"],
+                    "domain": r["domain"],
+                    "official_title": r["official_title"],
+                    "author": r["author"],
+                    "license": r["license"],
+                    "conflicts": _safe_json_loads(r["conflicts_json"], []),
+                    "last_checked_at": r["last_checked_at"],
+                }
+                for r in conn.execute("SELECT * FROM resource_enrichments ORDER BY id ASC").fetchall()
+            ]
+            inspections = [
+                {
+                    "id": int(r["id"]),
+                    "registry_id": int(r["registry_id"]) if r["registry_id"] is not None else None,
+                    "input_url": r["input_url"],
+                    "final_url": r["final_url"],
+                    "domain": r["domain"],
+                    "status": r["status"],
+                    "http_status": r["http_status"],
+                    "security_headers": _safe_json_loads(r["security_headers_json"], {}),
+                    "accessibility": _safe_json_loads(r["accessibility_json"], {}),
+                    "metadata": _safe_json_loads(r["metadata_json"], {}),
+                    "inspected_at": r["inspected_at"],
+                }
+                for r in conn.execute("SELECT * FROM website_inspections ORDER BY id ASC").fetchall()
+            ]
+            repos = [
+                _repo_intel_row_to_dict(r)
+                for r in conn.execute("SELECT * FROM repo_intelligence ORDER BY id ASC").fetchall()
+            ]
+            researches = [
+                _resource_research_row_to_dict(r)
+                for r in conn.execute("SELECT * FROM resource_research ORDER BY id ASC").fetchall()
+            ]
+            captures = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT id, input_kind, original_url, title, notes, status, created_at FROM captures ORDER BY id ASC"
+                ).fetchall()
+            ]
+            existing_resolutions = {
+                r["conflict_key"]: _conflict_res_row_to_dict(r)
+                for r in conn.execute("SELECT * FROM contradiction_resolutions").fetchall()
+            }
+            _emit({
+                "ok": True,
+                "claims": claims,
+                "evidence_conflicts": ev_conflicts,
+                "resources": resources,
+                "enrichments": enrichments,
+                "inspections": inspections,
+                "repos": repos,
+                "researches": researches,
+                "captures": captures,
+                "existing_resolutions": existing_resolutions,
+            })
+            return
+
+        if op == "trust_save_assessment_batch":
+            assessments = payload.get("assessments") or []
+            citations = payload.get("citations") or []
+            conflicts = payload.get("conflicts") or []
+            now = int(time.time())
+
+            def _do_save_3f() -> dict[str, int]:
+                a_cnt = 0
+                c_cnt = 0
+                f_cnt = 0
+                for a in assessments:
+                    skey = str(a.get("source_key") or "").strip()
+                    if not skey:
+                        continue
+                    existing = conn.execute(
+                        "SELECT id FROM source_trust_assessments WHERE source_key = ?", (skey,)
+                    ).fetchone()
+                    params = (
+                        a.get("registry_id"),
+                        str(a.get("canonical_name") or skey),
+                        str(a.get("source_kind") or "website"),
+                        a.get("domain"),
+                        a.get("source_url"),
+                        float(a.get("trust_score") or 0.0),
+                        str(a.get("trust_tier") or "moderate"),
+                        json.dumps(a.get("factors") or []),
+                        json.dumps(a.get("corroboration_stats") or {}),
+                        int(a.get("citation_count") or 0),
+                        a.get("last_verified_at"),
+                        json.dumps(a.get("uncertainty_notes") or []),
+                        int(a.get("assessed_at") or now),
+                        now,
+                    )
+                    if existing is None:
+                        conn.execute(
+                            """INSERT INTO source_trust_assessments (
+                                source_key, registry_id, canonical_name, source_kind, domain, source_url,
+                                trust_score, trust_tier, factor_breakdown_json, corroboration_stats_json,
+                                citation_count, last_verified_at, uncertainty_notes_json, assessed_at, created_at, updated_at
+                            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            (skey, *params[:14], now),
+                        )
+                    else:
+                        conn.execute(
+                            """UPDATE source_trust_assessments SET
+                                registry_id = COALESCE(?, registry_id),
+                                canonical_name = ?, source_kind = ?, domain = ?, source_url = ?,
+                                trust_score = ?, trust_tier = ?, factor_breakdown_json = ?,
+                                corroboration_stats_json = ?, citation_count = ?, last_verified_at = ?,
+                                uncertainty_notes_json = ?, assessed_at = ?, updated_at = ?
+                               WHERE id = ?""",
+                            (*params, int(existing["id"])),
+                        )
+                    a_cnt += 1
+
+                for c in citations:
+                    ckey = str(c.get("citation_key") or "").strip()
+                    if not ckey:
+                        continue
+                    existing = conn.execute(
+                        "SELECT id FROM evidence_citations WHERE citation_key = ?", (ckey,)
+                    ).fetchone()
+                    claim_id = c.get("claim_id")
+                    if claim_id is not None:
+                        chk = conn.execute("SELECT id FROM extracted_claims WHERE id = ?", (int(claim_id),)).fetchone()
+                        if chk is None:
+                            claim_id = None
+                    cparams = (
+                        c.get("registry_id"),
+                        str(c.get("source_key") or "vault"),
+                        claim_id,
+                        str(c.get("evidence_table") or "evidence"),
+                        str(c.get("evidence_record_id") or "0"),
+                        str(c.get("title") or "Untitled source"),
+                        json.dumps(c.get("authors") or []),
+                        c.get("publisher"),
+                        str(c.get("source_type") or "webpage"),
+                        c.get("published_date"),
+                        int(c.get("accessed_at") or now),
+                        c.get("source_url"),
+                        c.get("doi"),
+                        c.get("license"),
+                        c.get("version_tag"),
+                        str(c.get("verbatim_excerpt") or "")[:600],
+                        c.get("location_context"),
+                        json.dumps(c.get("csl") or {}),
+                        str(c.get("bibtex") or ""),
+                        str(c.get("ris") or ""),
+                        str(c.get("apa_formatted") or ""),
+                        now,
+                    )
+                    if existing is None:
+                        conn.execute(
+                            """INSERT INTO evidence_citations (
+                                citation_key, registry_id, source_key, claim_id, evidence_table, evidence_record_id,
+                                title, authors_json, publisher, source_type, published_date, accessed_at,
+                                source_url, doi, license, version_tag, verbatim_excerpt, location_context,
+                                csl_json, bibtex, ris, apa_formatted, created_at, updated_at
+                            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            (ckey, *cparams[:22], now),
+                        )
+                    else:
+                        conn.execute(
+                            """UPDATE evidence_citations SET
+                                registry_id = COALESCE(?, registry_id),
+                                source_key = ?, claim_id = COALESCE(?, claim_id), evidence_table = ?,
+                                evidence_record_id = ?, title = ?, authors_json = ?, publisher = ?,
+                                source_type = ?, published_date = ?, accessed_at = ?, source_url = ?,
+                                doi = ?, license = ?, version_tag = ?, verbatim_excerpt = ?,
+                                location_context = ?, csl_json = ?, bibtex = ?, ris = ?,
+                                apa_formatted = ?, updated_at = ?
+                               WHERE id = ?""",
+                            (*cparams, int(existing["id"])),
+                        )
+                    c_cnt += 1
+
+                for cf in conflicts:
+                    cfkey = str(cf.get("conflict_key") or "").strip()
+                    if not cfkey:
+                        continue
+                    existing = conn.execute(
+                        "SELECT id, resolution_status FROM contradiction_resolutions WHERE conflict_key = ?",
+                        (cfkey,),
+                    ).fetchone()
+                    if existing is None:
+                        conn.execute(
+                            """INSERT INTO contradiction_resolutions (
+                                conflict_key, target_type, target_id, subject_name, summary,
+                                left_position, right_position, resolution_status, created_at, updated_at
+                            ) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                            (
+                                cfkey,
+                                str(cf.get("target_type") or "claim"),
+                                int(cf.get("target_id") or 0),
+                                str(cf.get("subject_name") or "Unknown"),
+                                str(cf.get("summary") or "")[:600],
+                                str(cf.get("left_position") or "")[:500],
+                                str(cf.get("right_position") or "")[:500],
+                                "unresolved",
+                                now,
+                                now,
+                            ),
+                        )
+                    else:
+                        conn.execute(
+                            """UPDATE contradiction_resolutions SET
+                                summary = ?, left_position = ?, right_position = ?, updated_at = ?
+                               WHERE id = ?""",
+                            (
+                                str(cf.get("summary") or "")[:600],
+                                str(cf.get("left_position") or "")[:500],
+                                str(cf.get("right_position") or "")[:500],
+                                now,
+                                int(existing["id"]),
+                            ),
+                        )
+                    f_cnt += 1
+                return {"assessments": a_cnt, "citations": c_cnt, "conflicts": f_cnt}
+
+            saved_counts = _with_retry(_do_save_3f)
+            _emit({"ok": True, **saved_counts})
+            return
+
+        if op == "conflict_resolve":
+            cid = int(payload.get("id") or 0)
+            status = str(payload.get("resolution_status") or "unresolved")
+            preferred = payload.get("preferred_source")
+            rationale = payload.get("rationale")
+            now = int(time.time())
+
+            def _do_resolve() -> dict[str, Any] | None:
+                row = conn.execute("SELECT * FROM contradiction_resolutions WHERE id = ?", (cid,)).fetchone()
+                if row is None:
+                    return None
+                prev_state = {
+                    "resolution_status": row["resolution_status"],
+                    "preferred_source": row["preferred_source"],
+                    "rationale": row["rationale"],
+                    "resolved_at": row["resolved_at"],
+                }
+                conn.execute(
+                    """UPDATE contradiction_resolutions SET
+                        resolution_status = ?,
+                        preferred_source = ?,
+                        rationale = ?,
+                        previous_state_json = ?,
+                        resolved_at = ?,
+                        updated_at = ?
+                       WHERE id = ?""",
+                    (
+                        status,
+                        str(preferred)[:240] if preferred else None,
+                        str(rationale)[:800] if rationale else None,
+                        json.dumps(prev_state),
+                        None if status == "unresolved" else now,
+                        now,
+                        cid,
+                    ),
+                )
+                updated = conn.execute("SELECT * FROM contradiction_resolutions WHERE id = ?", (cid,)).fetchone()
+                return _conflict_res_row_to_dict(updated)
+
+            res_row = _with_retry(_do_resolve)
+            if res_row is None:
+                _emit({"error": "Conflict resolution item not found", "code": "not_found"}, 4)
+                return
+            _emit({"ok": True, "conflict": res_row})
+            return
+
+        if op == "citations_export":
+            rows = conn.execute("SELECT * FROM evidence_citations ORDER BY id ASC").fetchall()
+            _emit({"ok": True, "citations": [_citation_row_to_dict(r) for r in rows]})
+            return
+
+        # ── Stage 3G: Versioned Research History & Refresh Scheduling ──
+        if op == "history_overview":
+            latest_snapshots = [
+                _snapshot_row_to_dict(r)
+                for r in conn.execute(
+                    """SELECT s.* FROM research_snapshots s
+                       INNER JOIN (
+                         SELECT target_type, target_key, MAX(version_number) AS max_ver
+                         FROM research_snapshots
+                         GROUP BY target_type, target_key
+                       ) latest ON latest.target_type = s.target_type
+                               AND latest.target_key = s.target_key
+                               AND latest.max_ver = s.version_number
+                       ORDER BY s.captured_at DESC, s.id DESC
+                       LIMIT 200"""
+                ).fetchall()
+            ]
+            recent_snapshots = [
+                _snapshot_row_to_dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM research_snapshots ORDER BY captured_at DESC, id DESC LIMIT 120"
+                ).fetchall()
+            ]
+            schedules = [
+                _schedule_row_to_dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM research_refresh_schedules ORDER BY enabled DESC, next_run_at ASC, id ASC LIMIT 200"
+                ).fetchall()
+            ]
+            now = int(time.time())
+            total_versions = int(conn.execute("SELECT count(*) FROM research_snapshots").fetchone()[0])
+            changed_versions = int(conn.execute("SELECT count(*) FROM research_snapshots WHERE status = 'changed'").fetchone()[0])
+            preserved_runs = int(conn.execute("SELECT count(*) FROM research_snapshots WHERE status IN ('failed_preserved','offline_preserved')").fetchone()[0])
+            due_count = sum(1 for s in schedules if s["enabled"] and s["next_run_at"] <= now)
+            _emit({
+                "ok": True,
+                "latest_targets": latest_snapshots,
+                "recent_versions": recent_snapshots,
+                "schedules": schedules,
+                "counts": {
+                    "targets_tracked": len(latest_snapshots),
+                    "total_versions": total_versions,
+                    "changed_versions": changed_versions,
+                    "preserved_runs": preserved_runs,
+                    "schedules_total": len(schedules),
+                    "schedules_enabled": sum(1 for s in schedules if s["enabled"]),
+                    "schedules_due": due_count,
+                },
+            })
+            return
+
+        if op == "history_targets_raw":
+            enrichments = [
+                {
+                    "id": int(r["id"]),
+                    "registry_id": int(r["registry_id"]),
+                    "resource_name": r["resource_name"],
+                    "status": r["status"],
+                    "target_url": r["final_url"] or r["target_url"],
+                    "official_title": r["official_title"],
+                    "description": r["description"],
+                    "license": r["license"],
+                    "author": r["author"],
+                    "http_status": r["http_status"],
+                    "last_checked_at": r["last_checked_at"],
+                }
+                for r in conn.execute(
+                    """SELECT e.*, cr.canonical_name AS resource_name
+                       FROM resource_enrichments e
+                       LEFT JOIN central_resources cr ON cr.id = e.registry_id
+                       ORDER BY e.id ASC"""
+                ).fetchall()
+            ]
+            inspections = [
+                {
+                    "id": int(r["id"]),
+                    "registry_id": int(r["registry_id"]) if r["registry_id"] is not None else None,
+                    "target_url": r["final_url"] or r["input_url"],
+                    "domain": r["domain"],
+                    "status": r["status"],
+                    "http_status": r["http_status"],
+                    "metadata": _safe_json_loads(r["metadata_json"], {}),
+                    "accessibility": _safe_json_loads(r["accessibility_json"], {}),
+                    "robots": _safe_json_loads(r["robots_json"], {}),
+                    "inspected_at": r["inspected_at"],
+                }
+                for r in conn.execute("SELECT * FROM website_inspections ORDER BY id ASC").fetchall()
+            ]
+            repos = [_repo_intel_row_to_dict(r) for r in conn.execute("SELECT * FROM repo_intelligence ORDER BY id ASC").fetchall()]
+            researches = [_resource_research_row_to_dict(r) for r in conn.execute("SELECT * FROM resource_research ORDER BY id ASC").fetchall()]
+            trusts = [_trust_row_to_dict(r) for r in conn.execute("SELECT * FROM source_trust_assessments ORDER BY id ASC").fetchall()]
+            latest_by_key: dict[str, dict[str, Any]] = {}
+            for r in conn.execute(
+                """SELECT s.* FROM research_snapshots s
+                   INNER JOIN (
+                     SELECT target_type, target_key, MAX(version_number) AS max_ver
+                     FROM research_snapshots GROUP BY target_type, target_key
+                   ) l ON l.target_type = s.target_type AND l.target_key = s.target_key AND l.max_ver = s.version_number"""
+            ).fetchall():
+                d = _snapshot_row_to_dict(r)
+                if d:
+                    latest_by_key[f"{d['target_type']}|{d['target_key']}"] = d
+            _emit({
+                "ok": True,
+                "enrichments": enrichments,
+                "inspections": inspections,
+                "repos": repos,
+                "researches": researches,
+                "trusts": trusts,
+                "latest_by_key": latest_by_key,
+            })
+            return
+
+        if op == "history_save_snapshots":
+            items = payload.get("snapshots") or []
+            record_unchanged = bool(payload.get("record_unchanged", False))
+            now = int(time.time())
+
+            def _do_save_snaps() -> dict[str, int]:
+                created = 0
+                changed = 0
+                skipped_unchanged = 0
+                for s in items:
+                    ttype = str(s.get("target_type") or "")
+                    tkey = str(s.get("target_key") or "")
+                    if not ttype or not tkey:
+                        continue
+                    prev = conn.execute(
+                        """SELECT version_number, content_digest FROM research_snapshots
+                           WHERE target_type = ? AND target_key = ?
+                           ORDER BY version_number DESC LIMIT 1""",
+                        (ttype, tkey),
+                    ).fetchone()
+                    digest = str(s.get("content_digest") or "")
+                    if prev is not None and prev["content_digest"] == digest and not record_unchanged:
+                        skipped_unchanged += 1
+                        continue
+                    next_ver = (int(prev["version_number"]) + 1) if prev is not None else 1
+                    st = str(s.get("status") or ("recorded" if prev is None else ("changed" if prev["content_digest"] != digest else "unchanged")))
+                    conn.execute(
+                        """INSERT INTO research_snapshots (
+                            target_type, target_key, target_record_id, registry_id, target_label,
+                            version_number, content_digest, trigger_kind, status, snapshot_json,
+                            diff_patch_json, change_summary, changes_count, provenance_json, captured_at
+                        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        (
+                            ttype,
+                            tkey,
+                            s.get("target_record_id"),
+                            s.get("registry_id"),
+                            str(s.get("target_label") or tkey),
+                            next_ver,
+                            digest,
+                            str(s.get("trigger_kind") or "manual"),
+                            st,
+                            json.dumps(s.get("snapshot") or {}),
+                            json.dumps(s.get("diff_patch") or []),
+                            str(s.get("change_summary") or "Recorded baseline snapshot"),
+                            int(s.get("changes_count") or 0),
+                            json.dumps(s.get("provenance") or {}),
+                            int(s.get("captured_at") or now),
+                        ),
+                    )
+                    created += 1
+                    if st == "changed":
+                        changed += 1
+                return {"created": created, "changed": changed, "skipped_unchanged": skipped_unchanged}
+
+            snap_res = _with_retry(_do_save_snaps)
+            _emit({"ok": True, **snap_res})
+            return
+
+        if op == "history_target_versions":
+            tkey = str(payload.get("target_key") or "").strip()
+            ttype = str(payload.get("target_type") or "").strip()
+            if ttype:
+                rows = conn.execute(
+                    """SELECT * FROM research_snapshots
+                       WHERE target_type = ? AND target_key = ?
+                       ORDER BY version_number DESC LIMIT 50""",
+                    (ttype, tkey),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """SELECT * FROM research_snapshots
+                       WHERE target_key = ?
+                       ORDER BY version_number DESC, id DESC LIMIT 50""",
+                    (tkey,),
+                ).fetchall()
+            _emit({"ok": True, "versions": [_snapshot_row_to_dict(r) for r in rows]})
+            return
+
+        if op == "schedules_upsert":
+            s = payload.get("schedule") or {}
+            skey = str(s.get("schedule_key") or "").strip()
+            if not skey:
+                _emit({"error": "Missing schedule_key", "code": "validation_error"}, 2)
+                return
+            now = int(time.time())
+
+            def _do_upsert_sched() -> dict[str, Any] | None:
+                existing = conn.execute(
+                    "SELECT id FROM research_refresh_schedules WHERE schedule_key = ?", (skey,)
+                ).fetchone()
+                if existing is None:
+                    cur = conn.execute(
+                        """INSERT INTO research_refresh_schedules (
+                            schedule_key, target_type, target_key, target_label, target_url, registry_id,
+                            cron_expr, cadence_label, enabled, offline_policy, next_run_at, last_status,
+                            created_at, updated_at
+                        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        (
+                            skey,
+                            str(s.get("target_type") or "repository"),
+                            str(s.get("target_key") or skey),
+                            str(s.get("target_label") or skey),
+                            s.get("target_url"),
+                            s.get("registry_id"),
+                            str(s.get("cron_expr") or "0 2 * * 0"),
+                            str(s.get("cadence_label") or "weekly"),
+                            1 if s.get("enabled", True) else 0,
+                            str(s.get("offline_policy") or "preserve_cached_offline"),
+                            int(s.get("next_run_at") or now + 86400),
+                            str(s.get("last_status") or "idle"),
+                            now,
+                            now,
+                        ),
+                    )
+                    sid = int(cur.lastrowid)
+                else:
+                    sid = int(existing["id"])
+                    conn.execute(
+                        """UPDATE research_refresh_schedules SET
+                            target_label = ?, target_url = COALESCE(?, target_url),
+                            cron_expr = ?, cadence_label = ?, enabled = ?, offline_policy = ?,
+                            next_run_at = ?, updated_at = ?
+                           WHERE id = ?""",
+                        (
+                            str(s.get("target_label") or skey),
+                            s.get("target_url"),
+                            str(s.get("cron_expr") or "0 2 * * 0"),
+                            str(s.get("cadence_label") or "weekly"),
+                            1 if s.get("enabled", True) else 0,
+                            str(s.get("offline_policy") or "preserve_cached_offline"),
+                            int(s.get("next_run_at") or now + 86400),
+                            now,
+                            sid,
+                        ),
+                    )
+                row = conn.execute("SELECT * FROM research_refresh_schedules WHERE id = ?", (sid,)).fetchone()
+                return _schedule_row_to_dict(row)
+
+            sched = _with_retry(_do_upsert_sched)
+            _emit({"ok": True, "schedule": sched})
+            return
+
+        if op == "schedule_get":
+            sid = int(payload.get("id") or 0)
+            row = conn.execute("SELECT * FROM research_refresh_schedules WHERE id = ?", (sid,)).fetchone()
+            _emit({"ok": True, "schedule": _schedule_row_to_dict(row)})
+            return
+
+        if op == "schedule_patch":
+            sid = int(payload.get("id") or 0)
+            now = int(time.time())
+
+            def _do_patch_sched() -> dict[str, Any] | None:
+                row = conn.execute("SELECT * FROM research_refresh_schedules WHERE id = ?", (sid,)).fetchone()
+                if row is None:
+                    return None
+                enabled = int(bool(payload["enabled"])) if "enabled" in payload else int(row["enabled"])
+                cron_expr = str(payload.get("cron_expr") or row["cron_expr"])
+                cadence = str(payload.get("cadence_label") or row["cadence_label"])
+                next_run = int(payload.get("next_run_at") or row["next_run_at"])
+                policy = str(payload.get("offline_policy") or row["offline_policy"])
+                conn.execute(
+                    """UPDATE research_refresh_schedules SET
+                        enabled = ?, cron_expr = ?, cadence_label = ?, next_run_at = ?, offline_policy = ?, updated_at = ?
+                       WHERE id = ?""",
+                    (enabled, cron_expr, cadence, next_run, policy, now, sid),
+                )
+                return _schedule_row_to_dict(
+                    conn.execute("SELECT * FROM research_refresh_schedules WHERE id = ?", (sid,)).fetchone()
+                )
+
+            updated = _with_retry(_do_patch_sched)
+            if updated is None:
+                _emit({"error": "Schedule not found", "code": "not_found"}, 4)
+                return
+            _emit({"ok": True, "schedule": updated})
+            return
+
+        if op == "schedule_record_run":
+            sid = int(payload.get("id") or 0)
+            last_status = str(payload.get("last_status") or "unchanged")
+            last_error = payload.get("last_error")
+            next_run_at = int(payload.get("next_run_at") or int(time.time()) + 86400)
+            failed = last_status in ("failed_preserved", "error")
+            now = int(time.time())
+
+            def _do_run_rec() -> dict[str, Any] | None:
+                row = conn.execute("SELECT * FROM research_refresh_schedules WHERE id = ?", (sid,)).fetchone()
+                if row is None:
+                    return None
+                fails = (int(row["consecutive_failures"] or 0) + 1) if failed else 0
+                conn.execute(
+                    """UPDATE research_refresh_schedules SET
+                        last_run_at = ?, next_run_at = ?, last_status = ?, last_error = ?,
+                        consecutive_failures = ?, updated_at = ?
+                       WHERE id = ?""",
+                    (now, next_run_at, last_status, last_error, fails, now, sid),
+                )
+                return _schedule_row_to_dict(
+                    conn.execute("SELECT * FROM research_refresh_schedules WHERE id = ?", (sid,)).fetchone()
+                )
+
+            updated = _with_retry(_do_run_rec)
+            _emit({"ok": True, "schedule": updated})
+            return
+
+        if op == "schedule_delete":
+            sid = int(payload.get("id") or 0)
+            def _do_del_sched() -> int:
+                return int(conn.execute("DELETE FROM research_refresh_schedules WHERE id = ?", (sid,)).rowcount)
+            deleted = _with_retry(_do_del_sched)
+            _emit({"ok": True, "deleted": deleted > 0})
+            return
+
+        if op == "research_stats":
+            enrich_total = conn.execute("SELECT count(*) FROM resource_enrichments").fetchone()[0]
+            enrich_ok = conn.execute("SELECT count(*) FROM resource_enrichments WHERE status IN ('enriched','partial')").fetchone()[0]
+            enrich_preserved = conn.execute("SELECT count(*) FROM resource_enrichments WHERE preserved_previous = 1").fetchone()[0]
+            insp_total = conn.execute("SELECT count(*) FROM website_inspections").fetchone()[0]
+            insp_ok = conn.execute("SELECT count(*) FROM website_inspections WHERE status IN ('inspected','partial')").fetchone()[0]
+            insp_blocked = conn.execute("SELECT count(*) FROM website_inspections WHERE status = 'blocked'").fetchone()[0]
+            repo_total = conn.execute("SELECT count(*) FROM repo_intelligence").fetchone()[0]
+            repo_ok = conn.execute("SELECT count(*) FROM repo_intelligence WHERE status IN ('analyzed','partial')").fetchone()[0]
+            repo_dups = conn.execute("SELECT count(*) - count(DISTINCT canonical_key) FROM repo_intelligence").fetchone()[0]
+            rr_total = conn.execute("SELECT count(*) FROM resource_research").fetchone()[0]
+            rr_ok = conn.execute("SELECT count(*) FROM resource_research WHERE status IN ('researched','partial')").fetchone()[0]
+            rr_dups = conn.execute("SELECT count(*) - count(DISTINCT research_key) FROM resource_research").fetchone()[0]
+            claims_total = conn.execute("SELECT count(*) FROM extracted_claims").fetchone()[0]
+            claims_verified = conn.execute("SELECT count(*) FROM extracted_claims WHERE verification_status != 'unverified'").fetchone()[0]
+            claims_dups = conn.execute("SELECT count(*) - count(DISTINCT claim_key) FROM extracted_claims").fetchone()[0]
+            verifications_total = conn.execute("SELECT count(*) FROM claim_verifications").fetchone()[0]
+            trust_total = conn.execute("SELECT count(*) FROM source_trust_assessments").fetchone()[0]
+            trust_dups = conn.execute("SELECT count(*) - count(DISTINCT source_key) FROM source_trust_assessments").fetchone()[0]
+            citations_total = conn.execute("SELECT count(*) FROM evidence_citations").fetchone()[0]
+            citations_dups = conn.execute("SELECT count(*) - count(DISTINCT citation_key) FROM evidence_citations").fetchone()[0]
+            conflicts_total = conn.execute("SELECT count(*) FROM contradiction_resolutions").fetchone()[0]
+            conflicts_resolved = conn.execute("SELECT count(*) FROM contradiction_resolutions WHERE resolution_status != 'unresolved'").fetchone()[0]
+            snapshots_total = conn.execute("SELECT count(*) FROM research_snapshots").fetchone()[0]
+            schedules_total = conn.execute("SELECT count(*) FROM research_refresh_schedules").fetchone()[0]
+            runs_total = conn.execute("SELECT count(*) FROM research_lab_runs").fetchone()[0]
+            integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
+            _emit({
+                "ok": True,
+                "integrity": integrity,
+                "enrich_total": enrich_total,
+                "enrich_ok": enrich_ok,
+                "enrich_preserved": enrich_preserved,
+                "insp_total": insp_total,
+                "insp_ok": insp_ok,
+                "insp_blocked": insp_blocked,
+                "repo_total": repo_total,
+                "repo_ok": repo_ok,
+                "repo_dups": repo_dups,
+                "rr_total": rr_total,
+                "rr_ok": rr_ok,
+                "rr_dups": rr_dups,
+                "claims_total": claims_total,
+                "claims_verified": claims_verified,
+                "claims_dups": claims_dups,
+                "verifications_total": verifications_total,
+                "trust_total": trust_total,
+                "trust_dups": trust_dups,
+                "citations_total": citations_total,
+                "citations_dups": citations_dups,
+                "conflicts_total": conflicts_total,
+                "conflicts_resolved": conflicts_resolved,
+                "snapshots_total": snapshots_total,
+                "schedules_total": schedules_total,
+                "runs_total": runs_total,
+            })
+            return
+
+        # ====================================================================
+        # Stage 4A-4C: Unified Knowledge Relationship Ops
+        # ====================================================================
+        if op == "rel_corpus_raw":
+            items_rows = [
+                {
+                    "shortcode": r["shortcode"],
+                    "permalink": r["permalink"],
+                    "author": r["author"],
+                    "author_name": r["author_name"],
+                    "caption": r["caption"],
+                    "transcript": r["transcript"],
+                    "ocr_text": r["ocr_text"],
+                    "summary": r["summary"],
+                    "primary_tag": r["primary_tag"],
+                    "processing_stage": r["processing_stage"],
+                }
+                for r in conn.execute("SELECT * FROM item ORDER BY saved_at DESC").fetchall()
+            ]
+            captures_rows = [
+                {
+                    "id": int(r["id"]),
+                    "capture_key": r["capture_key"],
+                    "input_kind": r["input_kind"],
+                    "original_url": r["original_url"],
+                    "title": r["title"],
+                    "linked_shortcode": r["linked_shortcode"],
+                    "status": r["status"],
+                }
+                for r in conn.execute("SELECT * FROM captures ORDER BY id ASC").fetchall()
+            ]
+            sources_rows = [
+                {
+                    "id": int(r["id"]),
+                    "capture_id": int(r["capture_id"]),
+                    "platform": r["platform"],
+                    "source_type": r["source_type"],
+                    "normalized_url": r["normalized_url"],
+                    "original_input": r["original_input"],
+                    "linked_shortcode": r["linked_shortcode"],
+                    "confidence": float(r["confidence"] or 0.0),
+                }
+                for r in conn.execute("SELECT * FROM sources ORDER BY id ASC").fetchall()
+            ]
+            media_rows = [
+                {
+                    "id": int(r["id"]),
+                    "source_id": int(r["source_id"]) if r["source_id"] is not None else None,
+                    "capture_id": int(r["capture_id"]) if r["capture_id"] is not None else None,
+                    "status": r["status"],
+                    "asr_model": r["asr_model"],
+                    "language": r["language"],
+                    "duration_seconds": r["duration_seconds"],
+                    "transcript": r["transcript"],
+                }
+                for r in conn.execute("SELECT * FROM media_analysis ORDER BY id ASC").fetchall()
+            ]
+            visual_rows = [
+                {
+                    "id": int(r["id"]),
+                    "source_id": int(r["source_id"]) if r["source_id"] is not None else None,
+                    "capture_id": int(r["capture_id"]) if r["capture_id"] is not None else None,
+                    "status": r["status"],
+                    "ocr_engine": r["ocr_engine"],
+                    "kept_frames_count": int(r["kept_frames_count"] or 0),
+                    "combined_ocr_text": r["combined_ocr_text"],
+                    "detected_urls": _safe_json_loads(r["detected_urls_json"], []),
+                }
+                for r in conn.execute("SELECT * FROM visual_analysis ORDER BY id ASC").fetchall()
+            ]
+            web_rows = [
+                {
+                    "id": int(r["id"]),
+                    "source_id": int(r["source_id"]) if r["source_id"] is not None else None,
+                    "capture_id": int(r["capture_id"]) if r["capture_id"] is not None else None,
+                    "status": r["status"],
+                    "provider": r["provider"],
+                    "title": r["title"],
+                    "canonical_url": r["canonical_url"] or r["final_url"],
+                    "word_count": int(r["word_count"] or 0),
+                    "excerpt": r["excerpt"],
+                }
+                for r in conn.execute("SELECT * FROM web_extractions ORDER BY id ASC").fetchall()
+            ]
+            repo_doc_rows = [
+                {
+                    "id": int(r["id"]),
+                    "source_id": int(r["source_id"]) if r["source_id"] is not None else None,
+                    "capture_id": int(r["capture_id"]) if r["capture_id"] is not None else None,
+                    "kind": r["kind"],
+                    "status": r["status"],
+                    "title": r["title"],
+                    "owner_or_author": r["owner_or_author"],
+                    "canonical_url": r["canonical_url"] or r["final_url"],
+                    "word_count": int(r["word_count"] or 0),
+                    "excerpt": r["excerpt"],
+                }
+                for r in conn.execute("SELECT * FROM repo_doc_extractions ORDER BY id ASC").fetchall()
+            ]
+            cu_rows = [
+                {
+                    "id": int(r["id"]),
+                    "source_id": int(r["source_id"]) if r["source_id"] is not None else None,
+                    "capture_id": int(r["capture_id"]) if r["capture_id"] is not None else None,
+                    "status": r["status"],
+                    "headline": r["headline"],
+                    "brief_summary": r["brief_summary"],
+                    "topics": _safe_json_loads(r["topics_json"], []),
+                    "keywords": _safe_json_loads(r["keywords_json"], []),
+                }
+                for r in conn.execute("SELECT * FROM content_understanding ORDER BY id ASC").fetchall()
+            ]
+            resources_rows = [
+                {
+                    "id": int(r["id"]),
+                    "registry_key": r["registry_key"],
+                    "canonical_name": r["canonical_name"],
+                    "canonical_url": r["canonical_url"],
+                    "normalized_url": r["normalized_url"],
+                    "domain": r["domain"],
+                    "resource_type": r["resource_type"],
+                    "category": r["category"],
+                    "subcategory": r["subcategory"],
+                    "origin_scope": r["origin_scope"],
+                    "confidence": float(r["confidence"] or 0.7),
+                    "curation_status": r["curation_status"],
+                    "merged_into_id": int(r["merged_into_id"]) if r["merged_into_id"] is not None else None,
+                    "deleted_at": r["deleted_at"],
+                    "user_tags": _safe_json_loads(r["user_tags_json"], []),
+                }
+                for r in conn.execute(
+                    "SELECT * FROM central_resources WHERE deleted_at IS NULL ORDER BY id ASC"
+                ).fetchall()
+            ]
+            aliases_rows = [
+                {
+                    "registry_id": int(r["registry_id"]),
+                    "alias_kind": r["alias_kind"],
+                    "alias_value": r["alias_value"],
+                    "normalized_value": r["normalized_value"],
+                }
+                for r in conn.execute("SELECT * FROM central_resource_aliases WHERE registry_id IS NOT NULL ORDER BY id ASC").fetchall()
+            ]
+            merges_rows = [
+                {
+                    "id": int(r["id"]),
+                    "merge_kind": r["merge_kind"],
+                    "target_registry_id": int(r["target_registry_id"]) if r["target_registry_id"] is not None else None,
+                    "target_name": r["target_name"],
+                    "source_registry_id": int(r["source_registry_id"]) if r["source_registry_id"] is not None else None,
+                    "source_name": r["source_name"],
+                    "similarity": float(r["similarity"] or 0.0),
+                    "reason": r["reason"],
+                    "status": r["status"],
+                }
+                for r in conn.execute("SELECT * FROM central_resource_merges ORDER BY id ASC").fetchall()
+            ]
+            ev_map_rows = [
+                {
+                    "id": int(r["id"]),
+                    "registry_id": int(r["registry_id"]),
+                    "source_id": int(r["source_id"]) if r["source_id"] is not None else None,
+                    "capture_id": int(r["capture_id"]) if r["capture_id"] is not None else None,
+                    "stage_origin": r["stage_origin"],
+                    "mention_kind": r["mention_kind"],
+                    "location_type": r["location_type"],
+                    "location_value": r["location_value"],
+                    "verbatim_snippet": r["verbatim_snippet"],
+                    "confidence_score": float(r["confidence_score"] or 0.7),
+                    "status": r["status"],
+                    "occurrence_count": int(r["occurrence_count"] or 1),
+                }
+                for r in conn.execute(
+                    "SELECT * FROM resource_evidence_map WHERE status != 'rejected' ORDER BY id ASC"
+                ).fetchall()
+            ]
+            src_links_rows = [
+                {
+                    "id": int(r["id"]),
+                    "registry_id": int(r["registry_id"]),
+                    "source_id": int(r["source_id"]) if r["source_id"] is not None else None,
+                    "capture_id": int(r["capture_id"]) if r["capture_id"] is not None else None,
+                    "stage_origin": r["stage_origin"],
+                    "confidence": float(r["confidence"] or 0.7),
+                }
+                for r in conn.execute("SELECT * FROM central_resource_source_links ORDER BY id ASC").fetchall()
+            ]
+            wi_rows = [
+                {
+                    "id": int(r["id"]),
+                    "registry_id": int(r["registry_id"]) if r["registry_id"] is not None else None,
+                    "input_url": r["input_url"],
+                    "final_url": r["final_url"],
+                    "domain": r["domain"],
+                    "status": r["status"],
+                }
+                for r in conn.execute("SELECT * FROM website_inspections ORDER BY id ASC").fetchall()
+            ]
+            ri_rows = [
+                {
+                    "id": int(r["id"]),
+                    "registry_id": int(r["registry_id"]) if r["registry_id"] is not None else None,
+                    "repo_host": r["repo_host"],
+                    "owner": r["owner"],
+                    "repo": r["repo"],
+                    "input_url": r["input_url"],
+                    "final_url": r["final_url"],
+                    "homepage_url": r["homepage_url"],
+                    "status": r["status"],
+                    "manifests": _safe_json_loads(r["manifests_json"], []),
+                    "related_resources": _safe_json_loads(r["related_resources_json"], []),
+                }
+                for r in conn.execute("SELECT * FROM repo_intelligence ORDER BY id ASC").fetchall()
+            ]
+            rr_rows = [
+                {
+                    "id": int(r["id"]),
+                    "registry_id": int(r["registry_id"]) if r["registry_id"] is not None else None,
+                    "canonical_name": r["canonical_name"],
+                    "target_url": r["target_url"],
+                    "final_url": r["final_url"],
+                    "domain": r["domain"],
+                    "status": r["status"],
+                    "related_resources": _safe_json_loads(r["related_resources_json"], []),
+                }
+                for r in conn.execute("SELECT * FROM resource_research ORDER BY id ASC").fetchall()
+            ]
+            claims_rows = [
+                {
+                    "id": int(r["id"]),
+                    "claim_key": r["claim_key"],
+                    "registry_id": int(r["registry_id"]) if r["registry_id"] is not None else None,
+                    "subject_name": r["subject_name"],
+                    "claim_text": r["claim_text"],
+                    "source_kind": r["source_kind"],
+                    "source_table": r["source_table"],
+                    "source_record_id": r["source_record_id"],
+                    "source_url": r["source_url"],
+                    "location_context": r["location_context"],
+                    "verification_status": r["verification_status"],
+                    "extraction_confidence": float(r["extraction_confidence"] or 0.7),
+                }
+                for r in conn.execute("SELECT * FROM extracted_claims ORDER BY id ASC").fetchall()
+            ]
+            citations_rows = [
+                {
+                    "id": int(r["id"]),
+                    "citation_key": r["citation_key"],
+                    "registry_id": int(r["registry_id"]) if r["registry_id"] is not None else None,
+                    "claim_id": int(r["claim_id"]) if r["claim_id"] is not None else None,
+                    "evidence_table": r["evidence_table"],
+                    "evidence_record_id": r["evidence_record_id"],
+                    "title": r["title"],
+                    "source_url": r["source_url"],
+                    "location_context": r["location_context"],
+                    "verbatim_excerpt": r["verbatim_excerpt"],
+                }
+                for r in conn.execute("SELECT * FROM evidence_citations ORDER BY id ASC").fetchall()
+            ]
+            _emit({
+                "ok": True,
+                "items": items_rows,
+                "captures": captures_rows,
+                "sources": sources_rows,
+                "media_analysis": media_rows,
+                "visual_analysis": visual_rows,
+                "web_extractions": web_rows,
+                "repo_doc_extractions": repo_doc_rows,
+                "content_understanding": cu_rows,
+                "resources": resources_rows,
+                "aliases": aliases_rows,
+                "merges": merges_rows,
+                "evidence_map": ev_map_rows,
+                "source_links": src_links_rows,
+                "website_inspections": wi_rows,
+                "repo_intelligence": ri_rows,
+                "resource_research": rr_rows,
+                "claims": claims_rows,
+                "citations": citations_rows,
+            })
+            return
+
+        if op == "rel_save_batch":
+            rels = payload.get("relationships") if isinstance(payload.get("relationships"), list) else []
+            scope = str(payload.get("scope") or "all")
+            scanned = int(payload.get("scanned_records") or 0)
+            duration_ms = int(payload.get("duration_ms") or 0)
+            now = int(time.time())
+
+            def _do_rel_batch() -> dict[str, int]:
+                inserted = 0
+                updated = 0
+                deduped = 0
+                skipped_edited = 0
+                seen_keys_in_batch: set[str] = set()
+                for item in rels:
+                    if not isinstance(item, dict):
+                        continue
+                    rkey = str(item.get("relationship_key") or "").strip()
+                    if not rkey:
+                        continue
+                    if rkey in seen_keys_in_batch:
+                        deduped += 1
+                    seen_keys_in_batch.add(rkey)
+                    ev_list = item.get("supporting_evidence") if isinstance(item.get("supporting_evidence"), list) else []
+                    conf_factors = item.get("confidence_factors") if isinstance(item.get("confidence_factors"), dict) else {}
+                    prov = item.get("provenance") if isinstance(item.get("provenance"), dict) else {}
+                    existing = conn.execute(
+                        "SELECT * FROM knowledge_relationships WHERE relationship_key = ?",
+                        (rkey,),
+                    ).fetchone()
+                    if existing is None:
+                        cur = conn.execute(
+                            """INSERT INTO knowledge_relationships (
+                                relationship_key, scope, relationship_type,
+                                source_node_type, source_node_id, source_label,
+                                target_node_type, target_node_id, target_label,
+                                is_directional, inverse_label, confidence, confidence_factors_json,
+                                status, is_manual, is_user_edited, evidence_count,
+                                supporting_evidence_json, provenance_json, curator_note,
+                                previous_state_json, created_at, updated_at
+                            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            (
+                                rkey,
+                                str(item.get("scope") or "4a"),
+                                str(item.get("relationship_type") or "related_to"),
+                                str(item.get("source_node_type") or "resource"),
+                                str(item.get("source_node_id") or ""),
+                                str(item.get("source_label") or ""),
+                                str(item.get("target_node_type") or "resource"),
+                                str(item.get("target_node_id") or ""),
+                                str(item.get("target_label") or ""),
+                                1 if item.get("is_directional", True) else 0,
+                                item.get("inverse_label"),
+                                float(item.get("confidence") or 0.75),
+                                json.dumps(conf_factors),
+                                str(item.get("status") or "active"),
+                                0,
+                                0,
+                                max(1, int(item.get("evidence_count") or len(ev_list) or 1)),
+                                json.dumps(ev_list),
+                                json.dumps(prov),
+                                item.get("curator_note"),
+                                None,
+                                now,
+                                now,
+                            ),
+                        )
+                        inserted += 1
+                    else:
+                        if int(existing["is_user_edited"] or 0) == 1 or int(existing["is_manual"] or 0) == 1 or existing["status"] == "rejected":
+                            skipped_edited += 1
+                            continue
+                        prev_ev = _safe_json_loads(existing["supporting_evidence_json"], [])
+                        merged_ev_map: dict[str, dict[str, Any]] = {}
+                        for e in prev_ev + ev_list:
+                            if isinstance(e, dict):
+                                ek = f"{e.get('source_table','')}:{e.get('source_record_id','')}:{e.get('method','')}"
+                                merged_ev_map[ek] = e
+                        merged_ev = list(merged_ev_map.values())
+                        new_ev_count = max(1, int(item.get("evidence_count") or len(merged_ev) or 1), len(merged_ev))
+                        if len(ev_list) > 0:
+                            deduped += max(0, (len(prev_ev) + len(ev_list)) - len(merged_ev))
+                        conn.execute(
+                            """UPDATE knowledge_relationships SET
+                                source_label = ?, target_label = ?, inverse_label = ?,
+                                confidence = ?, confidence_factors_json = ?,
+                                evidence_count = ?, supporting_evidence_json = ?,
+                                provenance_json = ?, updated_at = ?
+                               WHERE id = ?""",
+                            (
+                                str(item.get("source_label") or existing["source_label"]),
+                                str(item.get("target_label") or existing["target_label"]),
+                                item.get("inverse_label") if item.get("inverse_label") is not None else existing["inverse_label"],
+                                float(item.get("confidence") or existing["confidence"]),
+                                json.dumps(conf_factors),
+                                new_ev_count,
+                                json.dumps(merged_ev),
+                                json.dumps(prov),
+                                now,
+                                int(existing["id"]),
+                            ),
+                        )
+                        updated += 1
+                summary_txt = f"Scope {scope}: {inserted} inserted, {updated} updated, {deduped} duplicates collapsed, {skipped_edited} curated edges preserved."
+                conn.execute(
+                    """INSERT INTO relationship_build_runs (
+                        scope, status, scanned_records, inserted_count, updated_count,
+                        deduped_count, skipped_edited_count, summary, duration_ms, created_at
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                    (scope, "completed", scanned, inserted, updated, deduped, skipped_edited, summary_txt, duration_ms, now),
+                )
+                return {
+                    "inserted": inserted,
+                    "updated": updated,
+                    "deduped": deduped,
+                    "skipped_edited": skipped_edited,
+                }
+
+            stats = _with_retry(_do_rel_batch)
+            _emit({"ok": True, **stats})
+            return
+
+        if op == "rel_overview":
+            scope_f = str(payload.get("scope") or "").strip().lower()
+            status_f = str(payload.get("status") or "").strip().lower()
+            rtype_f = str(payload.get("relationship_type") or "").strip()
+            q = str(payload.get("q") or "").strip().lower()
+            sql = "SELECT * FROM knowledge_relationships WHERE 1=1"
+            params: list[Any] = []
+            if scope_f in ("4a", "4b", "4c", "4g"):
+                sql += " AND scope = ?"
+                params.append(scope_f)
+            if status_f:
+                sql += " AND status = ?"
+                params.append(status_f)
+            if rtype_f:
+                sql += " AND relationship_type = ?"
+                params.append(rtype_f)
+            if q:
+                sql += " AND (LOWER(source_label) LIKE ? OR LOWER(target_label) LIKE ? OR LOWER(relationship_type) LIKE ? OR LOWER(COALESCE(curator_note,'')) LIKE ?)"
+                like_q = f"%{q}%"
+                params.extend([like_q, like_q, like_q, like_q])
+            sql += " ORDER BY CASE WHEN status = 'verified' THEN 0 WHEN status = 'active' THEN 1 ELSE 2 END, confidence DESC, id DESC LIMIT 500"
+            rows = conn.execute(sql, tuple(params)).fetchall()
+            all_rows = conn.execute("SELECT * FROM knowledge_relationships ORDER BY id DESC").fetchall()
+            audits = conn.execute(
+                """SELECT a.*, r.relationship_key, r.scope, r.relationship_type, r.source_label, r.target_label
+                   FROM relationship_audit_log a
+                   JOIN knowledge_relationships r ON r.id = a.relationship_id
+                   ORDER BY a.id DESC LIMIT 40"""
+            ).fetchall()
+            runs = conn.execute("SELECT * FROM relationship_build_runs ORDER BY id DESC LIMIT 15").fetchall()
+            _emit({
+                "ok": True,
+                "relationships": [_rel_row_to_dict(r) for r in rows],
+                "all_relationships": [_rel_row_to_dict(r) for r in all_rows],
+                "audit_logs": [
+                    {
+                        "id": int(a["id"]),
+                        "relationship_id": int(a["relationship_id"]),
+                        "relationship_key": a["relationship_key"],
+                        "scope": a["scope"],
+                        "relationship_type": a["relationship_type"],
+                        "source_label": a["source_label"],
+                        "target_label": a["target_label"],
+                        "action": a["action"],
+                        "before": _safe_json_loads(a["before_json"], {}),
+                        "after": _safe_json_loads(a["after_json"], {}),
+                        "note": a["note"],
+                        "created_at": int(a["created_at"]),
+                    }
+                    for a in audits
+                ],
+                "build_runs": [
+                    {
+                        "id": int(b["id"]),
+                        "scope": b["scope"],
+                        "status": b["status"],
+                        "scanned_records": int(b["scanned_records"]),
+                        "inserted_count": int(b["inserted_count"]),
+                        "updated_count": int(b["updated_count"]),
+                        "deduped_count": int(b["deduped_count"]),
+                        "skipped_edited_count": int(b["skipped_edited_count"]),
+                        "summary": b["summary"],
+                        "duration_ms": int(b["duration_ms"]),
+                        "created_at": int(b["created_at"]),
+                    }
+                    for b in runs
+                ],
+            })
+            return
+
+        if op == "rel_create_manual":
+            r = payload.get("relationship") or {}
+            scope = str(r.get("scope") or "4b").lower()
+            rtype = str(r.get("relationship_type") or "").strip()
+            s_type = str(r.get("source_node_type") or "").strip()
+            s_id = str(r.get("source_node_id") or "").strip()
+            s_label = str(r.get("source_label") or s_id).strip()
+            t_type = str(r.get("target_node_type") or "").strip()
+            t_id = str(r.get("target_node_id") or "").strip()
+            t_label = str(r.get("target_label") or t_id).strip()
+            if s_type == t_type and s_id == t_id:
+                _emit({"error": "Self-loop relationships are not permitted.", "code": "validation_error"}, 2)
+                return
+            rkey = f"{scope}:{rtype}:{s_type}:{s_id}->{t_type}:{t_id}"
+            now = int(time.time())
+
+            def _do_create_manual() -> tuple[dict[str, Any] | None, str | None]:
+                existing = conn.execute(
+                    "SELECT id FROM knowledge_relationships WHERE relationship_key = ?", (rkey,)
+                ).fetchone()
+                if existing is not None:
+                    return None, "An identical relationship already exists."
+                cur = conn.execute(
+                    """INSERT INTO knowledge_relationships (
+                        relationship_key, scope, relationship_type,
+                        source_node_type, source_node_id, source_label,
+                        target_node_type, target_node_id, target_label,
+                        is_directional, inverse_label, confidence, confidence_factors_json,
+                        status, is_manual, is_user_edited, evidence_count,
+                        supporting_evidence_json, provenance_json, curator_note,
+                        previous_state_json, created_at, updated_at
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        rkey,
+                        scope,
+                        rtype,
+                        s_type,
+                        s_id,
+                        s_label,
+                        t_type,
+                        t_id,
+                        t_label,
+                        1 if r.get("is_directional", True) else 0,
+                        r.get("inverse_label"),
+                        float(r.get("confidence") or 0.9),
+                        json.dumps({"manual_curator_assertion": 1.0}),
+                        "verified" if r.get("mark_verified") else "active",
+                        1,
+                        1,
+                        1,
+                        json.dumps(r.get("supporting_evidence") if isinstance(r.get("supporting_evidence"), list) else []),
+                        json.dumps(r.get("provenance") if isinstance(r.get("provenance"), dict) else {"origin": "manual_curator"}),
+                        r.get("curator_note"),
+                        None,
+                        now,
+                        now,
+                    ),
+                )
+                rid = int(cur.lastrowid)
+                row_dict = _rel_row_to_dict(
+                    conn.execute("SELECT * FROM knowledge_relationships WHERE id = ?", (rid,)).fetchone()
+                )
+                conn.execute(
+                    """INSERT INTO relationship_audit_log (relationship_id, action, before_json, after_json, note, created_at)
+                       VALUES (?,?,?,?,?,?)""",
+                    (rid, "created", "{}", json.dumps(row_dict), r.get("curator_note") or "Manual relationship created", now),
+                )
+                return row_dict, None
+
+            created, err_msg = _with_retry(_do_create_manual)
+            if err_msg:
+                _emit({"error": err_msg, "code": "duplicate_relationship"}, 3)
+                return
+            _emit({"ok": True, "relationship": created})
+            return
+
+        if op == "rel_update":
+            rid = int(payload.get("id") or 0)
+            action = str(payload.get("action") or "edit").strip().lower()
+            now = int(time.time())
+
+            def _do_rel_update() -> dict[str, Any] | None:
+                row = conn.execute("SELECT * FROM knowledge_relationships WHERE id = ?", (rid,)).fetchone()
+                if row is None:
+                    return None
+                before = _rel_row_to_dict(row) or {}
+                prev_snapshot = {
+                    "relationship_key": row["relationship_key"],
+                    "relationship_type": row["relationship_type"],
+                    "source_node_type": row["source_node_type"],
+                    "source_node_id": row["source_node_id"],
+                    "source_label": row["source_label"],
+                    "target_node_type": row["target_node_type"],
+                    "target_node_id": row["target_node_id"],
+                    "target_label": row["target_label"],
+                    "is_directional": int(row["is_directional"]),
+                    "inverse_label": row["inverse_label"],
+                    "confidence": float(row["confidence"]),
+                    "status": row["status"],
+                    "is_user_edited": int(row["is_user_edited"]),
+                    "curator_note": row["curator_note"],
+                }
+
+                new_rtype = str(payload.get("relationship_type") or row["relationship_type"]).strip()
+                new_conf = float(payload["confidence"]) if payload.get("confidence") is not None else float(row["confidence"])
+                new_conf = max(0.05, min(1.0, new_conf))
+                new_note = payload.get("curator_note") if "curator_note" in payload else row["curator_note"]
+                new_status = row["status"]
+                new_is_dir = int(payload["is_directional"]) if "is_directional" in payload else int(row["is_directional"])
+                new_inverse = payload.get("inverse_label") if "inverse_label" in payload else row["inverse_label"]
+                s_type, s_id, s_label = row["source_node_type"], row["source_node_id"], row["source_label"]
+                t_type, t_id, t_label = row["target_node_type"], row["target_node_id"], row["target_label"]
+                new_key = row["relationship_key"]
+
+                audit_action = action
+                if action == "verify":
+                    new_status = "verified"
+                    audit_action = "verified"
+                elif action == "reject":
+                    new_status = "rejected"
+                    audit_action = "rejected"
+                elif action == "restore":
+                    new_status = "active"
+                    audit_action = "restored"
+                elif action == "reverse":
+                    s_type, t_type = t_type, s_type
+                    s_id, t_id = t_id, s_id
+                    s_label, t_label = t_label, s_label
+                    new_key = f"{row['scope']}:{new_rtype}:{s_type}:{s_id}->{t_type}:{t_id}"
+                    audit_action = "reversed"
+                else:
+                    audit_action = "updated"
+                    if "status" in payload and payload["status"] in ("active", "verified", "rejected", "superseded"):
+                        new_status = str(payload["status"])
+                    if new_rtype != row["relationship_type"]:
+                        new_key = f"{row['scope']}:{new_rtype}:{s_type}:{s_id}->{t_type}:{t_id}"
+
+                conn.execute(
+                    """UPDATE knowledge_relationships SET
+                        relationship_key = ?, relationship_type = ?,
+                        source_node_type = ?, source_node_id = ?, source_label = ?,
+                        target_node_type = ?, target_node_id = ?, target_label = ?,
+                        is_directional = ?, inverse_label = ?, confidence = ?,
+                        status = ?, is_user_edited = 1, curator_note = ?,
+                        previous_state_json = ?, updated_at = ?
+                       WHERE id = ?""",
+                    (
+                        new_key,
+                        new_rtype,
+                        s_type,
+                        s_id,
+                        s_label,
+                        t_type,
+                        t_id,
+                        t_label,
+                        new_is_dir,
+                        new_inverse,
+                        new_conf,
+                        new_status,
+                        new_note,
+                        json.dumps(prev_snapshot),
+                        now,
+                        rid,
+                    ),
+                )
+                after = _rel_row_to_dict(
+                    conn.execute("SELECT * FROM knowledge_relationships WHERE id = ?", (rid,)).fetchone()
+                ) or {}
+                conn.execute(
+                    """INSERT INTO relationship_audit_log (relationship_id, action, before_json, after_json, note, created_at)
+                       VALUES (?,?,?,?,?,?)""",
+                    (rid, audit_action, json.dumps(before), json.dumps(after), payload.get("note") or new_note, now),
+                )
+                return after
+
+            try:
+                updated = _with_retry(_do_rel_update)
+            except sqlite3.IntegrityError:
+                _emit({"error": "Reversing or renaming collides with an existing identical relationship.", "code": "duplicate_relationship"}, 3)
+                return
+            if updated is None:
+                _emit({"error": "Relationship not found", "code": "not_found"}, 4)
+                return
+            _emit({"ok": True, "relationship": updated})
+            return
+
+        if op == "rel_revert":
+            rid = int(payload.get("id") or 0)
+            now = int(time.time())
+
+            def _do_rel_revert() -> tuple[dict[str, Any] | None, str | None]:
+                row = conn.execute("SELECT * FROM knowledge_relationships WHERE id = ?", (rid,)).fetchone()
+                if row is None:
+                    return None, "not_found"
+                prev = _safe_json_loads(row["previous_state_json"], {})
+                if not prev:
+                    return None, "no_previous_state"
+                before = _rel_row_to_dict(row) or {}
+                conn.execute(
+                    """UPDATE knowledge_relationships SET
+                        relationship_key = ?, relationship_type = ?,
+                        source_node_type = ?, source_node_id = ?, source_label = ?,
+                        target_node_type = ?, target_node_id = ?, target_label = ?,
+                        is_directional = ?, inverse_label = ?, confidence = ?,
+                        status = ?, is_user_edited = ?, curator_note = ?,
+                        previous_state_json = NULL, updated_at = ?
+                       WHERE id = ?""",
+                    (
+                        str(prev.get("relationship_key") or row["relationship_key"]),
+                        str(prev.get("relationship_type") or row["relationship_type"]),
+                        str(prev.get("source_node_type") or row["source_node_type"]),
+                        str(prev.get("source_node_id") or row["source_node_id"]),
+                        str(prev.get("source_label") or row["source_label"]),
+                        str(prev.get("target_node_type") or row["target_node_type"]),
+                        str(prev.get("target_node_id") or row["target_node_id"]),
+                        str(prev.get("target_label") or row["target_label"]),
+                        int(prev.get("is_directional", 1)),
+                        prev.get("inverse_label"),
+                        float(prev.get("confidence", row["confidence"])),
+                        str(prev.get("status") or "active"),
+                        int(prev.get("is_user_edited", 0)),
+                        prev.get("curator_note"),
+                        now,
+                        rid,
+                    ),
+                )
+                after = _rel_row_to_dict(
+                    conn.execute("SELECT * FROM knowledge_relationships WHERE id = ?", (rid,)).fetchone()
+                )
+                conn.execute(
+                    """INSERT INTO relationship_audit_log (relationship_id, action, before_json, after_json, note, created_at)
+                       VALUES (?,?,?,?,?,?)""",
+                    (rid, "reverted", json.dumps(before), json.dumps(after), "Reverted to previous snapshot", now),
+                )
+                return after, None
+
+            reverted, err = _with_retry(_do_rel_revert)
+            if err == "not_found":
+                _emit({"error": "Relationship not found", "code": "not_found"}, 4)
+                return
+            if err == "no_previous_state":
+                _emit({"error": "No previous snapshot available to revert.", "code": "validation_error"}, 2)
+                return
+            _emit({"ok": True, "relationship": reverted})
+            return
+
+        if op == "rel_trace_context":
+            rid = int(payload.get("id") or 0)
+            row = conn.execute("SELECT * FROM knowledge_relationships WHERE id = ?", (rid,)).fetchone()
+            if row is None:
+                _emit({"error": "Relationship not found", "code": "not_found"}, 4)
+                return
+            rel_dict = _rel_row_to_dict(row) or {}
+            prov = rel_dict.get("provenance") or {}
+            audits = conn.execute(
+                "SELECT * FROM relationship_audit_log WHERE relationship_id = ? ORDER BY id DESC LIMIT 20",
+                (rid,),
+            ).fetchall()
+
+            # Resolve linked captures, resources, citations, claims for cross-source traceability
+            cap_ids = [int(x) for x in (prov.get("capture_ids") or []) if str(x).isdigit()]
+            if prov.get("capture_id") and str(prov.get("capture_id")).isdigit():
+                cap_ids.append(int(prov["capture_id"]))
+            res_ids = [int(x) for x in (prov.get("registry_ids") or []) if str(x).isdigit()]
+            for ntype, nid in (
+                (row["source_node_type"], row["source_node_id"]),
+                (row["target_node_type"], row["target_node_id"]),
+            ):
+                if ntype == "resource" and str(nid).isdigit():
+                    res_ids.append(int(nid))
+                if ntype == "capture" and str(nid).isdigit():
+                    cap_ids.append(int(nid))
+
+            cap_ids = sorted(set(cap_ids))
+            res_ids = sorted(set(res_ids))
+
+            captures_out = []
+            if cap_ids:
+                ph = ",".join("?" for _ in cap_ids)
+                for cr in conn.execute(f"SELECT id, input_kind, original_url, title, linked_shortcode FROM captures WHERE id IN ({ph})", cap_ids).fetchall():
+                    captures_out.append(dict(cr))
+
+            resources_out = []
+            evidence_out = []
+            citations_out = []
+            claims_out = []
+            if res_ids:
+                ph = ",".join("?" for _ in res_ids)
+                for rr in conn.execute(
+                    f"SELECT id, canonical_name, canonical_url, domain, resource_type, curation_status FROM central_resources WHERE id IN ({ph}) AND deleted_at IS NULL",
+                    res_ids,
+                ).fetchall():
+                    resources_out.append(dict(rr))
+                for er in conn.execute(
+                    f"SELECT id, registry_id, source_id, capture_id, stage_origin, mention_kind, location_value, verbatim_snippet, confidence_score FROM resource_evidence_map WHERE registry_id IN ({ph}) AND status != 'rejected' ORDER BY confidence_score DESC LIMIT 12",
+                    res_ids,
+                ).fetchall():
+                    evidence_out.append(dict(er))
+                for ctr in conn.execute(
+                    f"SELECT id, citation_key, title, publisher, source_url, location_context, apa_formatted FROM evidence_citations WHERE registry_id IN ({ph}) LIMIT 10",
+                    res_ids,
+                ).fetchall():
+                    citations_out.append(dict(ctr))
+                for clr in conn.execute(
+                    f"SELECT id, claim_key, subject_name, claim_text, verification_status, source_table FROM extracted_claims WHERE registry_id IN ({ph}) LIMIT 10",
+                    res_ids,
+                ).fetchall():
+                    claims_out.append(dict(clr))
+
+            _emit({
+                "ok": True,
+                "relationship": rel_dict,
+                "audit_history": [
+                    {
+                        "id": int(a["id"]),
+                        "action": a["action"],
+                        "note": a["note"],
+                        "before": _safe_json_loads(a["before_json"], {}),
+                        "after": _safe_json_loads(a["after_json"], {}),
+                        "created_at": int(a["created_at"]),
+                    }
+                    for a in audits
+                ],
+                "trace": {
+                    "captures": captures_out,
+                    "resources": resources_out,
+                    "evidence_map": evidence_out,
+                    "citations": citations_out,
+                    "claims": claims_out,
+                },
+            })
+            return
+
+        # ── Stage 4D–4H Operations ──────────────────────────────────────────
+
+        if op == "sem_list_embeddings":
+            include_vectors = payload.get("include_vectors", True)
+            node_type_f = str(payload.get("node_type") or "").strip()
+            q = str(payload.get("q") or "").strip().lower()
+            sql = "SELECT * FROM semantic_embeddings WHERE 1=1"
+            params: list[Any] = []
+            if node_type_f:
+                sql += " AND node_type = ?"
+                params.append(node_type_f)
+            if q:
+                sql += " AND (LOWER(label) LIKE ? OR LOWER(text_excerpt) LIKE ? OR LOWER(entity_key) LIKE ?)"
+                lq = f"%{q}%"
+                params.extend([lq, lq, lq])
+            sql += " ORDER BY updated_at DESC, id ASC"
+            rows = conn.execute(sql, tuple(params)).fetchall()
+            out_rows: list[dict[str, Any]] = []
+            for r in rows:
+                item_dict: dict[str, Any] = {
+                    "id": int(r["id"]),
+                    "entity_key": r["entity_key"],
+                    "node_type": r["node_type"],
+                    "node_id": r["node_id"],
+                    "label": r["label"],
+                    "source_table": r["source_table"],
+                    "text_excerpt": r["text_excerpt"],
+                    "content_digest": r["content_digest"],
+                    "model_name": r["model_name"],
+                    "dimensions": int(r["dimensions"]),
+                    "norm": float(r["norm"]),
+                    "metadata": _safe_json_loads(r["metadata_json"], {}),
+                    "indexed_at": int(r["indexed_at"]),
+                    "updated_at": int(r["updated_at"]),
+                }
+                if include_vectors and r["embedding_blob"] is not None:
+                    item_dict["embedding_b64"] = base64.b64encode(bytes(r["embedding_blob"])).decode("ascii")
+                out_rows.append(item_dict)
+            _emit({"ok": True, "embeddings": out_rows})
+            return
+
+        if op == "sem_upsert_embeddings":
+            items = payload.get("items") if isinstance(payload.get("items"), list) else []
+            now = int(time.time())
+
+            def _do_sem_upsert() -> dict[str, int]:
+                inserted = 0
+                updated = 0
+                skipped = 0
+                item_shortcodes = {
+                    str(r["shortcode"]) for r in conn.execute("SELECT shortcode FROM item").fetchall()
+                }
+                item_vec_exists = (
+                    conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='item_vec'").fetchone()
+                    is not None
+                )
+                for it in items:
+                    if not isinstance(it, dict):
+                        continue
+                    ekey = str(it.get("entity_key") or "").strip()
+                    b64 = str(it.get("embedding_b64") or "").strip()
+                    if not ekey or not b64:
+                        continue
+                    try:
+                        blob = base64.b64decode(b64)
+                    except Exception:
+                        continue
+                    digest = str(it.get("content_digest") or "")
+                    existing = conn.execute(
+                        "SELECT id, content_digest, model_name FROM semantic_embeddings WHERE entity_key = ?",
+                        (ekey,),
+                    ).fetchone()
+                    meta_json = json.dumps(it.get("metadata") if isinstance(it.get("metadata"), dict) else {})
+                    if existing is None:
+                        conn.execute(
+                            """INSERT INTO semantic_embeddings (
+                                entity_key, node_type, node_id, label, source_table, text_excerpt,
+                                content_digest, model_name, dimensions, embedding_blob, norm,
+                                metadata_json, indexed_at, updated_at
+                            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            (
+                                ekey,
+                                str(it.get("node_type") or "resource"),
+                                str(it.get("node_id") or ""),
+                                str(it.get("label") or ekey),
+                                str(it.get("source_table") or "unknown"),
+                                str(it.get("text_excerpt") or "")[:400],
+                                digest,
+                                str(it.get("model_name") or "Xenova/bge-small-en-v1.5"),
+                                int(it.get("dimensions") or 384),
+                                blob,
+                                float(it.get("norm") or 1.0),
+                                meta_json,
+                                now,
+                                now,
+                            ),
+                        )
+                        inserted += 1
+                    elif existing["content_digest"] == digest and existing["model_name"] == str(it.get("model_name") or "") and not payload.get("force"):
+                        skipped += 1
+                        continue
+                    else:
+                        conn.execute(
+                            """UPDATE semantic_embeddings SET
+                                label = ?, source_table = ?, text_excerpt = ?, content_digest = ?,
+                                model_name = ?, dimensions = ?, embedding_blob = ?, norm = ?,
+                                metadata_json = ?, updated_at = ?
+                               WHERE id = ?""",
+                            (
+                                str(it.get("label") or ekey),
+                                str(it.get("source_table") or "unknown"),
+                                str(it.get("text_excerpt") or "")[:400],
+                                digest,
+                                str(it.get("model_name") or "Xenova/bge-small-en-v1.5"),
+                                int(it.get("dimensions") or 384),
+                                blob,
+                                float(it.get("norm") or 1.0),
+                                meta_json,
+                                now,
+                                int(existing["id"]),
+                            ),
+                        )
+                        updated += 1
+
+                    # Also mirror reel vectors into legacy Hikidashi item_vec when matching reel exists
+                    if item_vec_exists and str(it.get("node_type") or "") == "reel" and str(it.get("node_id") or "") in item_shortcodes:
+                        conn.execute(
+                            "INSERT OR REPLACE INTO item_vec (shortcode, digest, embedding) VALUES (?, ?, ?)",
+                            (str(it.get("node_id")), digest[:32], blob),
+                        )
+                return {"inserted": inserted, "updated": updated, "skipped": skipped}
+
+            res_counts = _with_retry(_do_sem_upsert)
+            _emit({"ok": True, **res_counts})
+            return
+
+        if op == "sim_save_pairs":
+            pairs = payload.get("pairs") if isinstance(payload.get("pairs"), list) else []
+            now = int(time.time())
+
+            def _do_sim_save() -> dict[str, int]:
+                inserted = 0
+                updated = 0
+                for p in pairs:
+                    if not isinstance(p, dict):
+                        continue
+                    pkey = str(p.get("pair_key") or "").strip()
+                    if not pkey:
+                        continue
+                    existing = conn.execute(
+                        "SELECT id FROM hybrid_similarity_pairs WHERE pair_key = ?",
+                        (pkey,),
+                    ).fetchone()
+                    factors_j = json.dumps(p.get("factors") if isinstance(p.get("factors"), dict) else {})
+                    weights_j = json.dumps(p.get("weights") if isinstance(p.get("weights"), dict) else {})
+                    if existing is None:
+                        conn.execute(
+                            """INSERT INTO hybrid_similarity_pairs (
+                                pair_key, source_entity_key, source_label, source_node_type,
+                                target_entity_key, target_label, target_node_type,
+                                hybrid_score, semantic_score, lexical_score, structural_score, metadata_score,
+                                factors_json, weights_json, confidence_tier, computed_at, updated_at
+                            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            (
+                                pkey,
+                                str(p.get("source_entity_key") or ""),
+                                str(p.get("source_label") or ""),
+                                str(p.get("source_node_type") or "resource"),
+                                str(p.get("target_entity_key") or ""),
+                                str(p.get("target_label") or ""),
+                                str(p.get("target_node_type") or "resource"),
+                                float(p.get("hybrid_score") or 0.0),
+                                float(p.get("semantic_score") or 0.0),
+                                float(p.get("lexical_score") or 0.0),
+                                float(p.get("structural_score") or 0.0),
+                                float(p.get("metadata_score") or 0.0),
+                                factors_j,
+                                weights_j,
+                                str(p.get("confidence_tier") or "medium"),
+                                now,
+                                now,
+                            ),
+                        )
+                        inserted += 1
+                    else:
+                        conn.execute(
+                            """UPDATE hybrid_similarity_pairs SET
+                                source_label = ?, target_label = ?,
+                                hybrid_score = ?, semantic_score = ?, lexical_score = ?, structural_score = ?, metadata_score = ?,
+                                factors_json = ?, weights_json = ?, confidence_tier = ?, updated_at = ?
+                               WHERE id = ?""",
+                            (
+                                str(p.get("source_label") or ""),
+                                str(p.get("target_label") or ""),
+                                float(p.get("hybrid_score") or 0.0),
+                                float(p.get("semantic_score") or 0.0),
+                                float(p.get("lexical_score") or 0.0),
+                                float(p.get("structural_score") or 0.0),
+                                float(p.get("metadata_score") or 0.0),
+                                factors_j,
+                                weights_j,
+                                str(p.get("confidence_tier") or "medium"),
+                                now,
+                                int(existing["id"]),
+                            ),
+                        )
+                        updated += 1
+                return {"inserted": inserted, "updated": updated}
+
+            sim_res = _with_retry(_do_sim_save)
+            _emit({"ok": True, **sim_res})
+            return
+
+        if op == "sim_list_pairs":
+            min_score = float(payload.get("min_score") or 0.0)
+            ekey = str(payload.get("entity_key") or "").strip()
+            q = str(payload.get("q") or "").strip().lower()
+            limit = max(1, min(300, int(payload.get("limit") or 120)))
+            sql = "SELECT * FROM hybrid_similarity_pairs WHERE hybrid_score >= ?"
+            params: list[Any] = [min_score]
+            if ekey:
+                sql += " AND (source_entity_key = ? OR target_entity_key = ?)"
+                params.extend([ekey, ekey])
+            if q:
+                sql += " AND (LOWER(source_label) LIKE ? OR LOWER(target_label) LIKE ?)"
+                lq = f"%{q}%"
+                params.extend([lq, lq])
+            sql += " ORDER BY hybrid_score DESC, id ASC LIMIT ?"
+            params.append(limit)
+            rows = conn.execute(sql, tuple(params)).fetchall()
+            _emit({
+                "ok": True,
+                "pairs": [
+                    {
+                        "id": int(r["id"]),
+                        "pair_key": r["pair_key"],
+                        "source_entity_key": r["source_entity_key"],
+                        "source_label": r["source_label"],
+                        "source_node_type": r["source_node_type"],
+                        "target_entity_key": r["target_entity_key"],
+                        "target_label": r["target_label"],
+                        "target_node_type": r["target_node_type"],
+                        "hybrid_score": float(r["hybrid_score"]),
+                        "semantic_score": float(r["semantic_score"]),
+                        "lexical_score": float(r["lexical_score"]),
+                        "structural_score": float(r["structural_score"]),
+                        "metadata_score": float(r["metadata_score"]),
+                        "factors": _safe_json_loads(r["factors_json"], {}),
+                        "weights": _safe_json_loads(r["weights_json"], {}),
+                        "confidence_tier": r["confidence_tier"],
+                        "computed_at": int(r["computed_at"]),
+                        "updated_at": int(r["updated_at"]),
+                    }
+                    for r in rows
+                ],
+            })
+            return
+
+        if op == "kg_save_snapshot":
+            skey = str(payload.get("snapshot_key") or "latest").strip()
+            now = int(time.time())
+            graph_j = json.dumps(payload.get("graph") if isinstance(payload.get("graph"), dict) else {})
+
+            def _do_kg_save() -> int:
+                existing = conn.execute(
+                    "SELECT id FROM knowledge_graph_snapshots WHERE snapshot_key = ?",
+                    (skey,),
+                ).fetchone()
+                if existing is None:
+                    cur = conn.execute(
+                        """INSERT INTO knowledge_graph_snapshots (
+                            snapshot_key, nodes_count, edges_count, communities_count,
+                            modularity, density, components_count, graph_json, computed_at
+                        ) VALUES (?,?,?,?,?,?,?,?,?)""",
+                        (
+                            skey,
+                            int(payload.get("nodes_count") or 0),
+                            int(payload.get("edges_count") or 0),
+                            int(payload.get("communities_count") or 0),
+                            float(payload.get("modularity") or 0.0),
+                            float(payload.get("density") or 0.0),
+                            int(payload.get("components_count") or 0),
+                            graph_j,
+                            now,
+                        ),
+                    )
+                    return int(cur.lastrowid)
+                conn.execute(
+                    """UPDATE knowledge_graph_snapshots SET
+                        nodes_count = ?, edges_count = ?, communities_count = ?,
+                        modularity = ?, density = ?, components_count = ?,
+                        graph_json = ?, computed_at = ?
+                       WHERE id = ?""",
+                    (
+                        int(payload.get("nodes_count") or 0),
+                        int(payload.get("edges_count") or 0),
+                        int(payload.get("communities_count") or 0),
+                        float(payload.get("modularity") or 0.0),
+                        float(payload.get("density") or 0.0),
+                        int(payload.get("components_count") or 0),
+                        graph_j,
+                        now,
+                        int(existing["id"]),
+                    ),
+                )
+                return int(existing["id"])
+
+            sid = _with_retry(_do_kg_save)
+            _emit({"ok": True, "snapshot_id": sid, "computed_at": now})
+            return
+
+        if op == "kg_get_latest":
+            skey = str(payload.get("snapshot_key") or "latest").strip()
+            row = conn.execute(
+                "SELECT * FROM knowledge_graph_snapshots WHERE snapshot_key = ?",
+                (skey,),
+            ).fetchone()
+            if row is None:
+                _emit({"ok": True, "snapshot": None})
+                return
+            _emit({
+                "ok": True,
+                "snapshot": {
+                    "id": int(row["id"]),
+                    "snapshot_key": row["snapshot_key"],
+                    "nodes_count": int(row["nodes_count"]),
+                    "edges_count": int(row["edges_count"]),
+                    "communities_count": int(row["communities_count"]),
+                    "modularity": float(row["modularity"]),
+                    "density": float(row["density"]),
+                    "components_count": int(row["components_count"]),
+                    "graph": _safe_json_loads(row["graph_json"], {}),
+                    "computed_at": int(row["computed_at"]),
+                },
+            })
+            return
+
+        if op == "disc_save_candidates":
+            cands = payload.get("candidates") if isinstance(payload.get("candidates"), list) else []
+            now = int(time.time())
+
+            def _do_disc_save() -> dict[str, int]:
+                inserted = 0
+                updated = 0
+                skipped_curated = 0
+                for c in cands:
+                    if not isinstance(c, dict):
+                        continue
+                    ckey = str(c.get("candidate_key") or "").strip()
+                    s_type = str(c.get("source_node_type") or "")
+                    s_id = str(c.get("source_node_id") or "")
+                    t_type = str(c.get("target_node_type") or "")
+                    t_id = str(c.get("target_node_id") or "")
+                    if not ckey or (s_type == t_type and s_id == t_id):
+                        continue
+                    existing = conn.execute(
+                        "SELECT id, status FROM discovered_relationships WHERE candidate_key = ?",
+                        (ckey,),
+                    ).fetchone()
+                    factors_j = json.dumps(c.get("factors") if isinstance(c.get("factors"), dict) else {})
+                    ev_j = json.dumps(c.get("supporting_evidence") if isinstance(c.get("supporting_evidence"), list) else [])
+                    if existing is None:
+                        conn.execute(
+                            """INSERT INTO discovered_relationships (
+                                candidate_key, relationship_type,
+                                source_node_type, source_node_id, source_label,
+                                target_node_type, target_node_id, target_label,
+                                is_directional, inverse_label, discovery_method,
+                                confidence, hybrid_score, semantic_score, structural_score,
+                                explanation, factors_json, supporting_evidence_json,
+                                status, created_at, updated_at
+                            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            (
+                                ckey,
+                                str(c.get("relationship_type") or "semantically_related_to"),
+                                s_type,
+                                s_id,
+                                str(c.get("source_label") or s_id),
+                                t_type,
+                                t_id,
+                                str(c.get("target_label") or t_id),
+                                1 if c.get("is_directional") else 0,
+                                c.get("inverse_label"),
+                                str(c.get("discovery_method") or "hybrid_similarity"),
+                                float(c.get("confidence") or 0.65),
+                                float(c.get("hybrid_score") or 0.0),
+                                float(c.get("semantic_score") or 0.0),
+                                float(c.get("structural_score") or 0.0),
+                                str(c.get("explanation") or ""),
+                                factors_j,
+                                ev_j,
+                                "candidate",
+                                now,
+                                now,
+                            ),
+                        )
+                        inserted += 1
+                    elif existing["status"] in ("promoted", "dismissed"):
+                        skipped_curated += 1
+                        continue
+                    else:
+                        conn.execute(
+                            """UPDATE discovered_relationships SET
+                                source_label = ?, target_label = ?, discovery_method = ?,
+                                confidence = ?, hybrid_score = ?, semantic_score = ?, structural_score = ?,
+                                explanation = ?, factors_json = ?, supporting_evidence_json = ?, updated_at = ?
+                               WHERE id = ?""",
+                            (
+                                str(c.get("source_label") or s_id),
+                                str(c.get("target_label") or t_id),
+                                str(c.get("discovery_method") or "hybrid_similarity"),
+                                float(c.get("confidence") or 0.65),
+                                float(c.get("hybrid_score") or 0.0),
+                                float(c.get("semantic_score") or 0.0),
+                                float(c.get("structural_score") or 0.0),
+                                str(c.get("explanation") or ""),
+                                factors_j,
+                                ev_j,
+                                now,
+                                int(existing["id"]),
+                            ),
+                        )
+                        updated += 1
+                return {"inserted": inserted, "updated": updated, "skipped_curated": skipped_curated}
+
+            disc_res = _with_retry(_do_disc_save)
+            _emit({"ok": True, **disc_res})
+            return
+
+        if op == "disc_list_candidates":
+            status_f = str(payload.get("status") or "").strip().lower()
+            method_f = str(payload.get("method") or "").strip()
+            min_conf = float(payload.get("min_confidence") or 0.0)
+            q = str(payload.get("q") or "").strip().lower()
+            sql = "SELECT * FROM discovered_relationships WHERE confidence >= ?"
+            params: list[Any] = [min_conf]
+            if status_f:
+                sql += " AND status = ?"
+                params.append(status_f)
+            if method_f:
+                sql += " AND discovery_method = ?"
+                params.append(method_f)
+            if q:
+                sql += " AND (LOWER(source_label) LIKE ? OR LOWER(target_label) LIKE ? OR LOWER(relationship_type) LIKE ? OR LOWER(explanation) LIKE ?)"
+                lq = f"%{q}%"
+                params.extend([lq, lq, lq, lq])
+            sql += " ORDER BY CASE status WHEN 'candidate' THEN 0 WHEN 'promoted' THEN 1 ELSE 2 END, confidence DESC, id ASC LIMIT 250"
+            rows = conn.execute(sql, tuple(params)).fetchall()
+            _emit({
+                "ok": True,
+                "candidates": [
+                    {
+                        "id": int(r["id"]),
+                        "candidate_key": r["candidate_key"],
+                        "relationship_type": r["relationship_type"],
+                        "source_node_type": r["source_node_type"],
+                        "source_node_id": r["source_node_id"],
+                        "source_label": r["source_label"],
+                        "target_node_type": r["target_node_type"],
+                        "target_node_id": r["target_node_id"],
+                        "target_label": r["target_label"],
+                        "is_directional": bool(r["is_directional"]),
+                        "inverse_label": r["inverse_label"],
+                        "discovery_method": r["discovery_method"],
+                        "confidence": float(r["confidence"]),
+                        "hybrid_score": float(r["hybrid_score"]),
+                        "semantic_score": float(r["semantic_score"]),
+                        "structural_score": float(r["structural_score"]),
+                        "explanation": r["explanation"],
+                        "factors": _safe_json_loads(r["factors_json"], {}),
+                        "supporting_evidence": _safe_json_loads(r["supporting_evidence_json"], []),
+                        "status": r["status"],
+                        "promoted_relationship_id": int(r["promoted_relationship_id"]) if r["promoted_relationship_id"] is not None else None,
+                        "has_previous_state": bool(r["previous_state_json"]),
+                        "curator_note": r["curator_note"],
+                        "created_at": int(r["created_at"]),
+                        "updated_at": int(r["updated_at"]),
+                    }
+                    for r in rows
+                ],
+            })
+            return
+
+        if op == "disc_mutate_candidate":
+            cid = int(payload.get("id") or 0)
+            action = str(payload.get("action") or "").strip().lower()
+            note = str(payload.get("note") or "").strip() or None
+            now = int(time.time())
+
+            def _do_disc_mutate() -> tuple[dict[str, Any] | None, str | None]:
+                row = conn.execute("SELECT * FROM discovered_relationships WHERE id = ?", (cid,)).fetchone()
+                if row is None:
+                    return None, "not_found"
+                prev_state = {
+                    "status": row["status"],
+                    "promoted_relationship_id": row["promoted_relationship_id"],
+                    "curator_note": row["curator_note"],
+                }
+                new_status = row["status"]
+                new_prom_id = row["promoted_relationship_id"]
+                new_note = note if note is not None else row["curator_note"]
+
+                if action == "promote":
+                    rkey = f"4g:{row['relationship_type']}:{row['source_node_type']}:{row['source_node_id']}->{row['target_node_type']}:{row['target_node_id']}"
+                    existing_rel = conn.execute(
+                        "SELECT * FROM knowledge_relationships WHERE relationship_key = ?",
+                        (rkey,),
+                    ).fetchone()
+                    ev_list = _safe_json_loads(row["supporting_evidence_json"], [])
+                    factors = _safe_json_loads(row["factors_json"], {})
+                    prov = {
+                        "extraction_rule": f"4g.{row['discovery_method']}",
+                        "candidate_id": int(row["id"]),
+                        "candidate_key": row["candidate_key"],
+                        "hybrid_score": float(row["hybrid_score"]),
+                        "semantic_score": float(row["semantic_score"]),
+                        "structural_score": float(row["structural_score"]),
+                    }
+                    if existing_rel is None:
+                        cur = conn.execute(
+                            """INSERT INTO knowledge_relationships (
+                                relationship_key, scope, relationship_type,
+                                source_node_type, source_node_id, source_label,
+                                target_node_type, target_node_id, target_label,
+                                is_directional, inverse_label, confidence, confidence_factors_json,
+                                status, is_manual, is_user_edited, evidence_count,
+                                supporting_evidence_json, provenance_json, curator_note,
+                                previous_state_json, created_at, updated_at
+                            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            (
+                                rkey,
+                                "4g",
+                                row["relationship_type"],
+                                row["source_node_type"],
+                                row["source_node_id"],
+                                row["source_label"],
+                                row["target_node_type"],
+                                row["target_node_id"],
+                                row["target_label"],
+                                int(row["is_directional"]),
+                                row["inverse_label"],
+                                float(row["confidence"]),
+                                json.dumps(factors),
+                                "verified",
+                                0,
+                                1,
+                                max(1, len(ev_list)),
+                                json.dumps(ev_list),
+                                json.dumps(prov),
+                                new_note or row["explanation"],
+                                None,
+                                now,
+                                now,
+                            ),
+                        )
+                        new_prom_id = int(cur.lastrowid)
+                        rel_after = _rel_row_to_dict(
+                            conn.execute("SELECT * FROM knowledge_relationships WHERE id = ?", (new_prom_id,)).fetchone()
+                        )
+                        conn.execute(
+                            """INSERT INTO relationship_audit_log (relationship_id, action, before_json, after_json, note, created_at)
+                               VALUES (?,?,?,?,?,?)""",
+                            (new_prom_id, "promoted_from_4g", "{}", json.dumps(rel_after), new_note or row["explanation"], now),
+                        )
+                    else:
+                        new_prom_id = int(existing_rel["id"])
+                        before_rel = _rel_row_to_dict(existing_rel) or {}
+                        conn.execute(
+                            "UPDATE knowledge_relationships SET status = 'verified', curator_note = ?, updated_at = ? WHERE id = ?",
+                            (new_note or existing_rel["curator_note"], now, new_prom_id),
+                        )
+                        rel_after = _rel_row_to_dict(
+                            conn.execute("SELECT * FROM knowledge_relationships WHERE id = ?", (new_prom_id,)).fetchone()
+                        )
+                        conn.execute(
+                            """INSERT INTO relationship_audit_log (relationship_id, action, before_json, after_json, note, created_at)
+                               VALUES (?,?,?,?,?,?)""",
+                            (new_prom_id, "repromoted_from_4g", json.dumps(before_rel), json.dumps(rel_after), new_note or "Re-promoted from 4G", now),
+                        )
+                    new_status = "promoted"
+                elif action == "dismiss":
+                    new_status = "dismissed"
+                    if row["promoted_relationship_id"] is not None:
+                        prid = int(row["promoted_relationship_id"])
+                        rel_row = conn.execute("SELECT * FROM knowledge_relationships WHERE id = ?", (prid,)).fetchone()
+                        if rel_row is not None:
+                            before_rel = _rel_row_to_dict(rel_row) or {}
+                            conn.execute("UPDATE knowledge_relationships SET status = 'rejected', updated_at = ? WHERE id = ?", (now, prid))
+                            after_rel = _rel_row_to_dict(conn.execute("SELECT * FROM knowledge_relationships WHERE id = ?", (prid,)).fetchone())
+                            conn.execute(
+                                """INSERT INTO relationship_audit_log (relationship_id, action, before_json, after_json, note, created_at)
+                                   VALUES (?,?,?,?,?,?)""",
+                                (prid, "dismissed_from_4g", json.dumps(before_rel), json.dumps(after_rel), new_note or "Dismissed discovered candidate", now),
+                            )
+                elif action == "restore":
+                    new_status = "candidate"
+                elif action == "revert":
+                    prev = _safe_json_loads(row["previous_state_json"], {})
+                    if not prev:
+                        return None, "no_previous_state"
+                    new_status = str(prev.get("status") or "candidate")
+                    new_note = prev.get("curator_note")
+                    if row["status"] == "promoted" and row["promoted_relationship_id"] is not None and new_status != "promoted":
+                        prid = int(row["promoted_relationship_id"])
+                        rel_row = conn.execute("SELECT * FROM knowledge_relationships WHERE id = ?", (prid,)).fetchone()
+                        if rel_row is not None:
+                            before_rel = _rel_row_to_dict(rel_row) or {}
+                            conn.execute("UPDATE knowledge_relationships SET status = 'superseded', updated_at = ? WHERE id = ?", (now, prid))
+                            after_rel = _rel_row_to_dict(conn.execute("SELECT * FROM knowledge_relationships WHERE id = ?", (prid,)).fetchone())
+                            conn.execute(
+                                """INSERT INTO relationship_audit_log (relationship_id, action, before_json, after_json, note, created_at)
+                                   VALUES (?,?,?,?,?,?)""",
+                                (prid, "reverted_promotion", json.dumps(before_rel), json.dumps(after_rel), "Reverted 4G promotion", now),
+                            )
+                    new_prom_id = prev.get("promoted_relationship_id")
+                else:
+                    return None, "invalid_action"
+
+                conn.execute(
+                    """UPDATE discovered_relationships SET
+                        status = ?, promoted_relationship_id = ?, curator_note = ?,
+                        previous_state_json = ?, updated_at = ?
+                       WHERE id = ?""",
+                    (
+                        new_status,
+                        new_prom_id,
+                        new_note,
+                        None if action == "revert" else json.dumps(prev_state),
+                        now,
+                        cid,
+                    ),
+                )
+                updated_row = conn.execute("SELECT * FROM discovered_relationships WHERE id = ?", (cid,)).fetchone()
+                out = {
+                    "id": int(updated_row["id"]),
+                    "candidate_key": updated_row["candidate_key"],
+                    "relationship_type": updated_row["relationship_type"],
+                    "source_node_type": updated_row["source_node_type"],
+                    "source_node_id": updated_row["source_node_id"],
+                    "source_label": updated_row["source_label"],
+                    "target_node_type": updated_row["target_node_type"],
+                    "target_node_id": updated_row["target_node_id"],
+                    "target_label": updated_row["target_label"],
+                    "is_directional": bool(updated_row["is_directional"]),
+                    "inverse_label": updated_row["inverse_label"],
+                    "discovery_method": updated_row["discovery_method"],
+                    "confidence": float(updated_row["confidence"]),
+                    "hybrid_score": float(updated_row["hybrid_score"]),
+                    "semantic_score": float(updated_row["semantic_score"]),
+                    "structural_score": float(updated_row["structural_score"]),
+                    "explanation": updated_row["explanation"],
+                    "factors": _safe_json_loads(updated_row["factors_json"], {}),
+                    "supporting_evidence": _safe_json_loads(updated_row["supporting_evidence_json"], []),
+                    "status": updated_row["status"],
+                    "promoted_relationship_id": int(updated_row["promoted_relationship_id"]) if updated_row["promoted_relationship_id"] is not None else None,
+                    "has_previous_state": bool(updated_row["previous_state_json"]),
+                    "curator_note": updated_row["curator_note"],
+                    "created_at": int(updated_row["created_at"]),
+                    "updated_at": int(updated_row["updated_at"]),
+                }
+                return out, None
+
+            res_cand, err = _with_retry(_do_disc_mutate)
+            if err == "not_found":
+                _emit({"error": "Candidate relationship not found", "code": "not_found"}, 4)
+                return
+            if err in ("no_previous_state", "invalid_action"):
+                _emit({"error": f"Cannot apply action: {err}", "code": "validation_error"}, 2)
+                return
+            _emit({"ok": True, "candidate": res_cand})
+            return
+
+        if op == "rel_stats":
+            total = int(conn.execute("SELECT COUNT(*) FROM knowledge_relationships").fetchone()[0])
+            c4a = int(conn.execute("SELECT COUNT(*) FROM knowledge_relationships WHERE scope = '4a'").fetchone()[0])
+            c4b = int(conn.execute("SELECT COUNT(*) FROM knowledge_relationships WHERE scope = '4b'").fetchone()[0])
+            c4c = int(conn.execute("SELECT COUNT(*) FROM knowledge_relationships WHERE scope = '4c'").fetchone()[0])
+            c4g = int(conn.execute("SELECT COUNT(*) FROM knowledge_relationships WHERE scope = '4g'").fetchone()[0])
+            verified = int(conn.execute("SELECT COUNT(*) FROM knowledge_relationships WHERE status = 'verified'").fetchone()[0])
+            rejected = int(conn.execute("SELECT COUNT(*) FROM knowledge_relationships WHERE status = 'rejected'").fetchone()[0])
+            manual = int(conn.execute("SELECT COUNT(*) FROM knowledge_relationships WHERE is_manual = 1").fetchone()[0])
+            edited = int(conn.execute("SELECT COUNT(*) FROM knowledge_relationships WHERE is_user_edited = 1").fetchone()[0])
+            dups = int(conn.execute("SELECT COUNT(*) - COUNT(DISTINCT relationship_key) FROM knowledge_relationships").fetchone()[0])
+            audits = int(conn.execute("SELECT COUNT(*) FROM relationship_audit_log").fetchone()[0])
+            runs = int(conn.execute("SELECT COUNT(*) FROM relationship_build_runs").fetchone()[0])
+            emb_total = int(conn.execute("SELECT COUNT(*) FROM semantic_embeddings").fetchone()[0])
+            emb_dups = int(conn.execute("SELECT COUNT(*) - COUNT(DISTINCT entity_key) FROM semantic_embeddings").fetchone()[0])
+            sim_total = int(conn.execute("SELECT COUNT(*) FROM hybrid_similarity_pairs").fetchone()[0])
+            kg_snapshots = int(conn.execute("SELECT COUNT(*) FROM knowledge_graph_snapshots").fetchone()[0])
+            disc_total = int(conn.execute("SELECT COUNT(*) FROM discovered_relationships").fetchone()[0])
+            disc_cand = int(conn.execute("SELECT COUNT(*) FROM discovered_relationships WHERE status = 'candidate'").fetchone()[0])
+            disc_prom = int(conn.execute("SELECT COUNT(*) FROM discovered_relationships WHERE status = 'promoted'").fetchone()[0])
+            disc_dism = int(conn.execute("SELECT COUNT(*) FROM discovered_relationships WHERE status = 'dismissed'").fetchone()[0])
+            disc_dups = int(conn.execute("SELECT COUNT(*) - COUNT(DISTINCT candidate_key) FROM discovered_relationships").fetchone()[0])
+            integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
+            _emit({
+                "ok": True,
+                "integrity": integrity,
+                "total": total,
+                "count_4a": c4a,
+                "count_4b": c4b,
+                "count_4c": c4c,
+                "count_4g": c4g,
+                "verified": verified,
+                "rejected": rejected,
+                "manual": manual,
+                "edited": edited,
+                "dups": dups,
+                "audit_count": audits,
+                "runs_count": runs,
+                "emb_total": emb_total,
+                "emb_dups": emb_dups,
+                "sim_pairs_total": sim_total,
+                "kg_snapshots_total": kg_snapshots,
+                "disc_total": disc_total,
+                "disc_candidate": disc_cand,
+                "disc_promoted": disc_prom,
+                "disc_dismissed": disc_dism,
+                "disc_dups": disc_dups,
+            })
+            return
+
+        # ── Stage 1 Error Observatory Operations ──────────────────────────────
+        if op == "err_log_event":
+            now = int(payload.get("occurred_at") or time.time())
+            stage = str(payload.get("stage") or "1I").strip().upper()[:8]
+            module_name = str(payload.get("module_name") or "pipeline").strip()[:40]
+            source_id = int(payload["source_id"]) if payload.get("source_id") is not None else None
+            capture_id = int(payload["capture_id"]) if payload.get("capture_id") is not None else None
+            run_id = int(payload["run_id"]) if payload.get("run_id") is not None else None
+            operation = _s1_redact_text(payload.get("operation") or "unknown_op", 160)
+            outcome_kind = str(payload.get("outcome_kind") or "failure").strip().lower()
+            if outcome_kind not in {"failure", "partial", "blocked", "unavailable", "not_applicable", "recovered", "expected_control", "client_rejection"}:
+                outcome_kind = "failure"
+            error_code = str(payload.get("error_code") or "UNEXPECTED_ERROR").strip().upper()[:64]
+            category = str(payload.get("category") or "unexpected").strip().lower()[:40]
+            root_cause = _s1_redact_text(payload.get("root_cause") or "Unclassified error", 240)
+            severity = str(payload.get("severity") or "medium").strip().lower()
+            if severity not in {"low", "medium", "high", "critical"}:
+                severity = "medium"
+            retryable = 1 if payload.get("retryable") else 0
+            affected_output = _s1_redact_text(payload.get("affected_output"), 240) if payload.get("affected_output") else None
+            original_message = _s1_redact_text(payload.get("original_message") or root_cause, 2000)
+            stack_trace = _s1_redact_text(payload.get("stack_trace"), 6000) if payload.get("stack_trace") else None
+            actionable_hint = _s1_redact_text(payload.get("actionable_hint") or "Inspect diagnostic context and retry.", 500)
+            fallback_used = _s1_redact_text(payload.get("fallback_used"), 200) if payload.get("fallback_used") else None
+            diag_obj = _s1_redact_obj(payload.get("diagnostic_context") if isinstance(payload.get("diagnostic_context"), dict) else {})
+            attempt_number = max(1, int(payload.get("attempt_number") or 1))
+            default_res = (
+                "recovered" if outcome_kind == "recovered"
+                else "client_rejected" if outcome_kind == "client_rejection"
+                else "expected" if outcome_kind == "expected_control" or category in {"cancelled", "concurrency"}
+                else "not_applicable" if (
+                    outcome_kind == "not_applicable"
+                    or category == "insufficient_content"
+                    or error_code in {"HTTP_404_NOT_FOUND", "HTTP_410_GONE", "RESOURCE_NOT_FOUND"}
+                )
+                else "blocked_external" if outcome_kind == "blocked" or category == "dependency_blocked"
+                else "open"
+            )
+            resolution_status = str(payload.get("resolution_status") or default_res).strip().lower()
+            if resolution_status not in {"open", "retrying", "recovered", "ignored", "unresolved", "blocked_external", "not_applicable", "expected", "client_rejected"}:
+                resolution_status = default_res
+            is_synthetic = 1 if payload.get("is_synthetic") else 0
+            resolved_at = int(payload["resolved_at"]) if payload.get("resolved_at") is not None else (now if resolution_status in {"recovered", "ignored", "not_applicable", "expected", "client_rejected"} else None)
+            fp_src = f"{stage}|{error_code}|{category}|{root_cause}|{operation}"
+            fingerprint = str(payload.get("fingerprint") or hashlib.sha256(fp_src.encode("utf-8")).hexdigest()[:24])
+
+            def _do_err_log() -> dict[str, Any]:
+                cur = conn.execute(
+                    """INSERT INTO stage1_error_events (
+                        fingerprint, stage, module_name, source_id, capture_id, run_id,
+                        operation, outcome_kind, error_code, category, root_cause,
+                        severity, retryable, affected_output, original_message, stack_trace,
+                        actionable_hint, fallback_used, diagnostic_context_json,
+                        attempt_number, resolution_status, is_synthetic, occurred_at, resolved_at
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        fingerprint, stage, module_name, source_id, capture_id, run_id,
+                        operation, outcome_kind, error_code, category, root_cause,
+                        severity, retryable, affected_output, original_message, stack_trace,
+                        actionable_hint, fallback_used, json.dumps(diag_obj),
+                        attempt_number, resolution_status, is_synthetic, now, resolved_at,
+                    ),
+                )
+                eid = int(cur.lastrowid)
+                row = conn.execute("SELECT * FROM stage1_error_events WHERE id = ?", (eid,)).fetchone()
+                return _s1_err_row_to_dict(row) or {}
+
+            ev = _with_retry(_do_err_log)
+            _emit({"ok": True, "event": ev})
+            return
+
+        if op == "err_list_events":
+            q = str(payload.get("q") or "").strip().lower()
+            stage_f = str(payload.get("stage") or "").strip().upper()
+            cat_f = str(payload.get("category") or "").strip().lower()
+            sev_f = str(payload.get("severity") or "").strip().lower()
+            out_f = str(payload.get("outcome_kind") or "").strip().lower()
+            res_f = str(payload.get("resolution_status") or "").strip().lower()
+            src_f = payload.get("source_id")
+            cap_f = payload.get("capture_id")
+            include_synthetic = bool(payload.get("include_synthetic", True))
+            limit = max(1, min(300, int(payload.get("limit") or 120)))
+            offset = max(0, int(payload.get("offset") or 0))
+
+            where: list[str] = ["1=1"]
+            params: list[Any] = []
+            if not include_synthetic:
+                where.append("is_synthetic = 0")
+            if stage_f:
+                where.append("stage = ?")
+                params.append(stage_f)
+            if cat_f:
+                where.append("category = ?")
+                params.append(cat_f)
+            if sev_f:
+                where.append("severity = ?")
+                params.append(sev_f)
+            if out_f:
+                where.append("outcome_kind = ?")
+                params.append(out_f)
+            if res_f:
+                where.append("resolution_status = ?")
+                params.append(res_f)
+            if src_f is not None and str(src_f).strip() != "":
+                where.append("source_id = ?")
+                params.append(int(src_f))
+            if cap_f is not None and str(cap_f).strip() != "":
+                where.append("capture_id = ?")
+                params.append(int(cap_f))
+            if q:
+                lq = f"%{q}%"
+                where.append("(LOWER(original_message) LIKE ? OR LOWER(root_cause) LIKE ? OR LOWER(error_code) LIKE ? OR LOWER(operation) LIKE ? OR LOWER(COALESCE(affected_output,'')) LIKE ? OR LOWER(module_name) LIKE ?)")
+                params.extend([lq, lq, lq, lq, lq, lq])
+
+            wsql = " AND ".join(where)
+            total = int(conn.execute(f"SELECT COUNT(*) FROM stage1_error_events WHERE {wsql}", tuple(params)).fetchone()[0])
+            rows = conn.execute(
+                f"SELECT * FROM stage1_error_events WHERE {wsql} ORDER BY occurred_at DESC, id DESC LIMIT ? OFFSET ?",
+                tuple(params + [limit, offset]),
+            ).fetchall()
+            eids = [int(r["id"]) for r in rows]
+            rec_map: dict[int, list[dict[str, Any]]] = {}
+            if eids:
+                ph = ",".join("?" for _ in eids)
+                rec_rows = conn.execute(
+                    f"SELECT * FROM stage1_recovery_actions WHERE error_event_id IN ({ph}) ORDER BY id DESC",
+                    tuple(eids),
+                ).fetchall()
+                for rr in rec_rows:
+                    rec_map.setdefault(int(rr["error_event_id"]), []).append(_s1_rec_row_to_dict(rr))
+            events = [_s1_err_row_to_dict(r, rec_map.get(int(r["id"]), [])) for r in rows]
+            _emit({"ok": True, "total": total, "events": events})
+            return
+
+        if op == "err_get_event":
+            eid = int(payload.get("id") or 0)
+            row = conn.execute("SELECT * FROM stage1_error_events WHERE id = ?", (eid,)).fetchone()
+            if row is None:
+                _emit({"error": "Error event not found.", "code": "not_found"}, 4)
+                return
+            rec_rows = conn.execute(
+                "SELECT * FROM stage1_recovery_actions WHERE error_event_id = ? ORDER BY id DESC",
+                (eid,),
+            ).fetchall()
+            _emit({"ok": True, "event": _s1_err_row_to_dict(row, [_s1_rec_row_to_dict(r) for r in rec_rows])})
+            return
+
+        if op == "err_summary":
+            include_synthetic = bool(payload.get("include_synthetic", True))
+            all_rows = conn.execute("SELECT * FROM stage1_error_events ORDER BY occurred_at DESC").fetchall()
+            rows = all_rows if include_synthetic else [r for r in all_rows if not r["is_synthetic"]]
+            real_rows = [r for r in all_rows if not r["is_synthetic"]]
+            synth_rows = [r for r in all_rows if r["is_synthetic"]]
+
+            by_stage: dict[str, int] = {f"1{c}": 0 for c in "ABCDEFGHI"}
+            by_stage_real: dict[str, int] = {f"1{c}": 0 for c in "ABCDEFGHI"}
+            by_category: dict[str, int] = {}
+            by_severity: dict[str, int] = {"low": 0, "medium": 0, "high": 0, "critical": 0}
+            by_outcome: dict[str, int] = {
+                "failure": 0, "partial": 0, "blocked": 0, "unavailable": 0,
+                "not_applicable": 0, "recovered": 0, "expected_control": 0, "client_rejection": 0,
+            }
+            by_resolution: dict[str, int] = {
+                "open": 0, "retrying": 0, "recovered": 0, "ignored": 0,
+                "unresolved": 0, "blocked_external": 0, "not_applicable": 0, "expected": 0, "client_rejected": 0,
+            }
+            groups: dict[str, dict[str, Any]] = {}
+
+            for r in rows:
+                st = r["stage"]
+                by_stage[st] = by_stage.get(st, 0) + 1
+                cat = r["category"]
+                by_category[cat] = by_category.get(cat, 0) + 1
+                sev = r["severity"]
+                by_severity[sev] = by_severity.get(sev, 0) + 1
+                okind = r["outcome_kind"]
+                by_outcome[okind] = by_outcome.get(okind, 0) + 1
+                res_st = r["resolution_status"]
+                by_resolution[res_st] = by_resolution.get(res_st, 0) + 1
+
+                fp = r["fingerprint"]
+                g = groups.get(fp)
+                if g is None:
+                    g = {
+                        "fingerprint": fp,
+                        "stage": st,
+                        "error_code": r["error_code"],
+                        "category": cat,
+                        "root_cause": r["root_cause"],
+                        "severity": sev,
+                        "outcome_kind": okind,
+                        "retryable": bool(r["retryable"]),
+                        "actionable_hint": r["actionable_hint"],
+                        "count": 0,
+                        "real_count": 0,
+                        "synthetic_count": 0,
+                        "open_count": 0,
+                        "recovered_count": 0,
+                        "expected_count": 0,
+                        "client_rejected_count": 0,
+                        "latest_at": int(r["occurred_at"]),
+                        "latest_event_id": int(r["id"]),
+                        "sample_message": r["original_message"],
+                        "affected_captures": set(),
+                        "affected_sources": set(),
+                    }
+                    groups[fp] = g
+                g["count"] += 1
+                if r["is_synthetic"]:
+                    g["synthetic_count"] += 1
+                else:
+                    g["real_count"] += 1
+                if res_st in {"open", "unresolved", "retrying"} and okind not in {"expected_control", "client_rejection"}:
+                    g["open_count"] += 1
+                elif res_st == "recovered":
+                    g["recovered_count"] += 1
+                elif res_st == "client_rejected" or okind == "client_rejection":
+                    g["client_rejected_count"] += 1
+                elif res_st == "expected" or okind == "expected_control":
+                    g["expected_count"] += 1
+                if int(r["occurred_at"]) > g["latest_at"]:
+                    g["latest_at"] = int(r["occurred_at"])
+                    g["latest_event_id"] = int(r["id"])
+                    g["sample_message"] = r["original_message"]
+                if r["capture_id"] is not None:
+                    g["affected_captures"].add(int(r["capture_id"]))
+                if r["source_id"] is not None:
+                    g["affected_sources"].add(int(r["source_id"]))
+
+            # Production health strictly tracks genuine unresolved real system failures only
+            prod_open_failures = 0
+            prod_crit_high_open = 0
+            prod_recovered = 0
+            prod_blocked_external = 0
+            prod_expected = 0
+            prod_client_rejected = 0
+            prod_not_applicable = 0
+            prod_partial_unavail_open = 0
+            prod_unexpected_open = 0
+            prod_ignored = 0
+            for r in real_rows:
+                st = r["stage"]
+                res_st = r["resolution_status"]
+                okind = r["outcome_kind"]
+                sev = r["severity"]
+                cat = r["category"]
+                is_expected = res_st == "expected" or okind == "expected_control" or cat in {"cancelled", "concurrency"}
+                is_client_rej = res_st == "client_rejected" or okind == "client_rejection"
+                is_open_op = res_st in {"open", "unresolved", "retrying"} and not is_expected and not is_client_rej
+                if is_open_op:
+                    by_stage_real[st] = by_stage_real.get(st, 0) + 1
+                    prod_open_failures += 1
+                    if sev in {"critical", "high"}:
+                        prod_crit_high_open += 1
+                    if okind in {"partial", "unavailable"}:
+                        prod_partial_unavail_open += 1
+                    if cat == "unexpected":
+                        prod_unexpected_open += 1
+                elif res_st == "recovered":
+                    prod_recovered += 1
+                elif is_client_rej:
+                    prod_client_rejected += 1
+                elif res_st == "blocked_external" or okind == "blocked":
+                    prod_blocked_external += 1
+                elif is_expected:
+                    prod_expected += 1
+                elif res_st == "not_applicable" or okind == "not_applicable":
+                    prod_not_applicable += 1
+                elif res_st == "ignored":
+                    prod_ignored += 1
+
+            prod_status = (
+                "attention" if prod_crit_high_open > 0 or prod_unexpected_open > 0
+                else "degraded" if prod_open_failures > 0
+                else "healthy"
+            )
+
+            synth_recovered = sum(1 for r in synth_rows if r["resolution_status"] == "recovered")
+            synth_expected = sum(1 for r in synth_rows if r["resolution_status"] == "expected" or r["outcome_kind"] == "expected_control")
+            synth_client_rej = sum(1 for r in synth_rows if r["resolution_status"] == "client_rejected" or r["outcome_kind"] == "client_rejection")
+            synth_blocked_na = sum(1 for r in synth_rows if r["resolution_status"] in {"blocked_external", "not_applicable"} or r["outcome_kind"] in {"blocked", "not_applicable"})
+            synth_unresolved = sum(
+                1 for r in synth_rows
+                if r["resolution_status"] in {"open", "unresolved", "retrying"}
+                and r["outcome_kind"] not in {"expected_control", "client_rejection", "blocked", "not_applicable"}
+            )
+
+            root_cause_groups = []
+            for g in groups.values():
+                root_cause_groups.append({
+                    **{k: v for k, v in g.items() if k not in {"affected_captures", "affected_sources"}},
+                    "affected_captures": sorted(g["affected_captures"]),
+                    "affected_sources": sorted(g["affected_sources"]),
+                })
+            root_cause_groups.sort(key=lambda x: (-x["open_count"], -x["real_count"], -x["count"], -x["latest_at"]))
+
+            real_rec_total = int(conn.execute(
+                """SELECT COUNT(*) FROM stage1_recovery_actions ra
+                   JOIN stage1_error_events e ON e.id = ra.error_event_id
+                   WHERE e.is_synthetic = 0"""
+            ).fetchone()[0])
+            real_rec_ok = int(conn.execute(
+                """SELECT COUNT(*) FROM stage1_recovery_actions ra
+                   JOIN stage1_error_events e ON e.id = ra.error_event_id
+                   WHERE e.is_synthetic = 0 AND ra.status = 'succeeded'"""
+            ).fetchone()[0])
+            synth_rec_total = int(conn.execute(
+                """SELECT COUNT(*) FROM stage1_recovery_actions ra
+                   JOIN stage1_error_events e ON e.id = ra.error_event_id
+                   WHERE e.is_synthetic = 1"""
+            ).fetchone()[0])
+            integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
+            _emit({
+                "ok": True,
+                "integrity": integrity,
+                "total": len(rows),
+                "total_all": len(all_rows),
+                "real_count": len(real_rows),
+                "synthetic_count": len(synth_rows),
+                "by_stage": by_stage,
+                "by_stage_real": by_stage_real,
+                "by_category": by_category,
+                "by_severity": by_severity,
+                "by_outcome": by_outcome,
+                "by_resolution": by_resolution,
+                "production_health": {
+                    "status": prod_status,
+                    "open_operational_failures": prod_open_failures,
+                    "critical_high_open": prod_crit_high_open,
+                    "unexpected_open": prod_unexpected_open,
+                    "recovered_count": prod_recovered,
+                    "blocked_external_count": prod_blocked_external,
+                    "expected_control_count": prod_expected,
+                    "client_rejected_count": prod_client_rejected,
+                    "not_applicable_count": prod_not_applicable,
+                    "partial_unavailable_open": prod_partial_unavail_open,
+                    "ignored_count": prod_ignored,
+                },
+                "synthetic_summary": {
+                    "total": len(synth_rows),
+                    "recovered_count": synth_recovered,
+                    "expected_control_count": synth_expected,
+                    "client_rejected_count": synth_client_rej,
+                    "blocked_or_na_count": synth_blocked_na,
+                    "unresolved_count": synth_unresolved,
+                },
+                "recovery_actions_total": real_rec_total,
+                "recovery_actions_succeeded": real_rec_ok,
+                "recovery_actions_synthetic_total": synth_rec_total,
+                "root_cause_groups": root_cause_groups[:60],
+            })
+            return
+
+        if op == "err_reclassify_event":
+            eid = int(payload.get("id") or 0)
+            now = int(time.time())
+            error_code = str(payload.get("error_code") or "").strip().upper()[:64]
+            category = str(payload.get("category") or "").strip().lower()[:40]
+            outcome_kind = str(payload.get("outcome_kind") or "failure").strip().lower()
+            if outcome_kind not in {"failure", "partial", "blocked", "unavailable", "not_applicable", "recovered", "expected_control", "client_rejection"}:
+                outcome_kind = "failure"
+            severity = str(payload.get("severity") or "medium").strip().lower()
+            if severity not in {"low", "medium", "high", "critical"}:
+                severity = "medium"
+            retryable = 1 if payload.get("retryable") else 0
+            root_cause = _s1_redact_text(payload.get("root_cause") or "", 240)
+            actionable_hint = _s1_redact_text(payload.get("actionable_hint") or "", 500)
+            resolution_status = str(payload.get("resolution_status") or "").strip().lower()
+            if resolution_status not in {"open", "retrying", "recovered", "ignored", "unresolved", "blocked_external", "not_applicable", "expected", "client_rejected"}:
+                resolution_status = "open"
+            fingerprint = str(payload.get("fingerprint") or "").strip()[:40]
+            reason = _s1_redact_text(payload.get("reason") or "Evidence-based reclassification.", 900)
+
+            def _do_reclassify() -> tuple[dict[str, Any] | None, str | None]:
+                row = conn.execute("SELECT * FROM stage1_error_events WHERE id = ?", (eid,)).fetchone()
+                if row is None:
+                    return None, "not_found"
+                prev_ctx = _safe_json_loads(row["diagnostic_context_json"], {})
+                if not isinstance(prev_ctx, dict):
+                    prev_ctx = {}
+                history = prev_ctx.get("reclassification_history")
+                if not isinstance(history, list):
+                    history = []
+                history.append({
+                    "at": now,
+                    "from": {
+                        "fingerprint": row["fingerprint"],
+                        "error_code": row["error_code"],
+                        "category": row["category"],
+                        "outcome_kind": row["outcome_kind"],
+                        "severity": row["severity"],
+                        "retryable": bool(row["retryable"]),
+                        "resolution_status": row["resolution_status"],
+                        "root_cause": row["root_cause"],
+                    },
+                    "to": {
+                        "fingerprint": fingerprint or row["fingerprint"],
+                        "error_code": error_code or row["error_code"],
+                        "category": category or row["category"],
+                        "outcome_kind": outcome_kind,
+                        "severity": severity,
+                        "retryable": bool(retryable),
+                        "resolution_status": resolution_status,
+                        "root_cause": root_cause or row["root_cause"],
+                    },
+                })
+                prev_ctx["reclassification_history"] = history[-10:]
+                prev_res = str(row["resolution_status"])
+                resolved_at = int(row["resolved_at"]) if row["resolved_at"] is not None else (now if resolution_status in {"recovered", "ignored", "not_applicable", "expected", "client_rejected"} else None)
+                if resolution_status in {"open", "unresolved", "retrying", "blocked_external"}:
+                    resolved_at = None
+                conn.execute(
+                    """UPDATE stage1_error_events
+                       SET fingerprint = ?, error_code = ?, category = ?, outcome_kind = ?,
+                           severity = ?, retryable = ?, root_cause = ?, actionable_hint = ?,
+                           resolution_status = ?, resolved_at = ?, diagnostic_context_json = ?
+                       WHERE id = ?""",
+                    (
+                        fingerprint or row["fingerprint"],
+                        error_code or row["error_code"],
+                        category or row["category"],
+                        outcome_kind,
+                        severity,
+                        retryable,
+                        root_cause or row["root_cause"],
+                        actionable_hint or row["actionable_hint"],
+                        resolution_status,
+                        resolved_at,
+                        json.dumps(_s1_redact_obj(prev_ctx)),
+                        eid,
+                    ),
+                )
+                conn.execute(
+                    """INSERT INTO stage1_recovery_actions
+                        (error_event_id, action_type, status, attempt_number, backoff_ms, detail, previous_resolution, new_resolution, created_at)
+                       VALUES (?,?,?,?,?,?,?,?,?)""",
+                    (eid, "reclassify", "succeeded", int(row["attempt_number"]), None, reason, prev_res, resolution_status, now),
+                )
+                updated = conn.execute("SELECT * FROM stage1_error_events WHERE id = ?", (eid,)).fetchone()
+                recs = conn.execute("SELECT * FROM stage1_recovery_actions WHERE error_event_id = ? ORDER BY id DESC", (eid,)).fetchall()
+                return _s1_err_row_to_dict(updated, [_s1_rec_row_to_dict(r) for r in recs]), None
+
+            ev, err_code = _with_retry(_do_reclassify)
+            if err_code == "not_found":
+                _emit({"error": "Error event not found.", "code": "not_found"}, 4)
+                return
+            _emit({"ok": True, "event": ev})
+            return
+
+        if op == "err_record_recovery":
+            eid = int(payload.get("error_event_id") or 0)
+            action_type = str(payload.get("action_type") or "manual_retry").strip().lower()[:40]
+            status = str(payload.get("status") or "attempted").strip().lower()[:24]
+            attempt_number = max(1, int(payload.get("attempt_number") or 1))
+            backoff_ms = int(payload["backoff_ms"]) if payload.get("backoff_ms") is not None else None
+            detail = _s1_redact_text(payload.get("detail") or "", 1000) or None
+            new_resolution = str(payload.get("new_resolution") or "").strip().lower() or None
+            now = int(time.time())
+
+            def _do_rec() -> tuple[dict[str, Any] | None, str | None]:
+                row = conn.execute("SELECT * FROM stage1_error_events WHERE id = ?", (eid,)).fetchone()
+                if row is None:
+                    return None, "not_found"
+                prev_res = str(row["resolution_status"])
+                target_res = new_resolution or prev_res
+                if target_res not in {"open", "retrying", "recovered", "ignored", "unresolved", "blocked_external", "not_applicable", "expected", "client_rejected"}:
+                    target_res = prev_res
+                conn.execute(
+                    """INSERT INTO stage1_recovery_actions
+                        (error_event_id, action_type, status, attempt_number, backoff_ms, detail, previous_resolution, new_resolution, created_at)
+                       VALUES (?,?,?,?,?,?,?,?,?)""",
+                    (eid, action_type, status, attempt_number, backoff_ms, detail, prev_res, target_res, now),
+                )
+                resolved_at = now if target_res in {"recovered", "ignored", "not_applicable", "expected", "client_rejected"} else None
+                conn.execute(
+                    "UPDATE stage1_error_events SET resolution_status = ?, resolved_at = ?, attempt_number = MAX(attempt_number, ?) WHERE id = ?",
+                    (target_res, resolved_at, attempt_number, eid),
+                )
+                updated = conn.execute("SELECT * FROM stage1_error_events WHERE id = ?", (eid,)).fetchone()
+                recs = conn.execute("SELECT * FROM stage1_recovery_actions WHERE error_event_id = ? ORDER BY id DESC", (eid,)).fetchall()
+                return _s1_err_row_to_dict(updated, [_s1_rec_row_to_dict(r) for r in recs]), None
+
+            ev, err_code = _with_retry(_do_rec)
+            if err_code == "not_found":
+                _emit({"error": "Error event not found.", "code": "not_found"}, 4)
+                return
+            _emit({"ok": True, "event": ev})
+            return
+
+        if op == "err_clear_synthetic":
+            def _do_clear() -> int:
+                cur = conn.execute("DELETE FROM stage1_error_events WHERE is_synthetic = 1")
+                return int(cur.rowcount or 0)
+            deleted = _with_retry(_do_clear)
+            _emit({"ok": True, "deleted": deleted})
+            return
+
+        if op == "err_detect_silent_and_stuck":
+            stale_sec = max(60, int(payload.get("stale_after_seconds") or 300))
+            now = int(time.time())
+            cutoff = now - stale_sec
+            findings: list[dict[str, Any]] = []
+
+            # 1) Stuck running pipeline runs (Stage 1I)
+            stuck_runs = conn.execute(
+                "SELECT id, capture_id, source_id, current_stage, updated_at FROM pipeline_runs WHERE status = 'running' AND updated_at < ?",
+                (cutoff,),
+            ).fetchall()
+            for sr in stuck_runs:
+                findings.append({
+                    "stage": "1I",
+                    "module_name": "pipeline",
+                    "capture_id": int(sr["capture_id"]),
+                    "source_id": int(sr["source_id"]) if sr["source_id"] is not None else None,
+                    "run_id": int(sr["id"]),
+                    "operation": "pipeline_run_heartbeat",
+                    "outcome_kind": "failure",
+                    "error_code": "STUCK_JOB",
+                    "category": "stuck_job",
+                    "root_cause": f"Pipeline run #{sr['id']} remained in running state past {stale_sec}s threshold.",
+                    "severity": "high",
+                    "retryable": True,
+                    "affected_output": f"pipeline_runs#{sr['id']} (stage={sr['current_stage'] or 'unknown'})",
+                    "original_message": f"Stuck run #{sr['id']} last updated {now - int(sr['updated_at'])}s ago.",
+                    "actionable_hint": "Run stale job recovery to reset stuck stage to failed/interrupted, then retry safely.",
+                    "diagnostic_context": {"run_id": int(sr["id"]), "age_seconds": now - int(sr["updated_at"]), "current_stage": sr["current_stage"]},
+                })
+
+            # 2) False-success metadata (1C): extracted with zero title/description/author/canonical_url
+            bad_meta = conn.execute(
+                """SELECT id, source_id, capture_id, provider FROM source_metadata
+                   WHERE status = 'extracted'
+                     AND COALESCE(TRIM(title), '') = ''
+                     AND COALESCE(TRIM(description), '') = ''
+                     AND COALESCE(TRIM(author), '') = ''
+                     AND COALESCE(TRIM(canonical_url), '') = ''"""
+            ).fetchall()
+            for m in bad_meta:
+                findings.append({
+                    "stage": "1C",
+                    "module_name": "metadata",
+                    "capture_id": int(m["capture_id"]),
+                    "source_id": int(m["source_id"]),
+                    "operation": "validate_metadata_output",
+                    "outcome_kind": "failure",
+                    "error_code": "FALSE_SUCCESS_EMPTY_METADATA",
+                    "category": "false_success",
+                    "root_cause": "Metadata marked extracted but title, description, author, and canonical_url are all empty.",
+                    "severity": "medium",
+                    "retryable": True,
+                    "affected_output": f"source_metadata#{m['id']}",
+                    "original_message": f"source_metadata#{m['id']} via provider={m['provider']} returned empty core fields.",
+                    "actionable_hint": "Force re-extract metadata or verify source URL accessibility.",
+                    "diagnostic_context": {"metadata_id": int(m["id"]), "provider": m["provider"]},
+                })
+
+            # 3) False-success web extractions (1F): extracted with empty clean_text and 0 words
+            bad_web = conn.execute(
+                """SELECT id, source_id, capture_id, provider, word_count FROM web_extractions
+                   WHERE status = 'extracted' AND (COALESCE(TRIM(clean_text), '') = '' OR word_count <= 0)"""
+            ).fetchall()
+            for w in bad_web:
+                findings.append({
+                    "stage": "1F",
+                    "module_name": "web",
+                    "capture_id": int(w["capture_id"]),
+                    "source_id": int(w["source_id"]),
+                    "operation": "validate_web_output",
+                    "outcome_kind": "failure",
+                    "error_code": "FALSE_SUCCESS_EMPTY_WEB_TEXT",
+                    "category": "false_success",
+                    "root_cause": "Web extraction marked extracted but clean_text is empty or word_count is 0.",
+                    "severity": "medium",
+                    "retryable": True,
+                    "affected_output": f"web_extractions#{w['id']}",
+                    "original_message": f"web_extractions#{w['id']} via provider={w['provider']} has word_count={w['word_count']}.",
+                    "actionable_hint": "Inspect page for JS rendering/bot challenge and downgrade status to partial/unavailable if blocked.",
+                    "diagnostic_context": {"web_id": int(w["id"]), "provider": w["provider"], "word_count": int(w["word_count"] or 0)},
+                })
+
+            # 4) False-success repo/doc extractions (1G)
+            bad_rd = conn.execute(
+                """SELECT id, source_id, capture_id, kind, provider, word_count, file_count FROM repo_doc_extractions
+                   WHERE status = 'extracted' AND COALESCE(TRIM(clean_text), '') = '' AND COALESCE(word_count, 0) <= 0 AND COALESCE(file_count, 0) <= 0"""
+            ).fetchall()
+            for rd in bad_rd:
+                findings.append({
+                    "stage": "1G",
+                    "module_name": "repo_doc",
+                    "capture_id": int(rd["capture_id"]),
+                    "source_id": int(rd["source_id"]),
+                    "operation": "validate_repo_doc_output",
+                    "outcome_kind": "failure",
+                    "error_code": "FALSE_SUCCESS_EMPTY_REPO_DOC",
+                    "category": "false_success",
+                    "root_cause": "Repo/Doc extraction marked extracted with empty text, 0 words, and 0 files.",
+                    "severity": "medium",
+                    "retryable": True,
+                    "affected_output": f"repo_doc_extractions#{rd['id']}",
+                    "original_message": f"repo_doc_extractions#{rd['id']} ({rd['kind']}) via {rd['provider']} has no extracted content.",
+                    "actionable_hint": "Check if document is scanned/encrypted or GitHub API was rate-limited.",
+                    "diagnostic_context": {"repo_doc_id": int(rd["id"]), "kind": rd["kind"], "provider": rd["provider"]},
+                })
+
+            # 5) False-success understanding (1H)
+            bad_und = conn.execute(
+                """SELECT id, source_id, capture_id, total_input_words FROM content_understanding
+                   WHERE status = 'completed' AND COALESCE(TRIM(brief_summary), '') = '' AND COALESCE(TRIM(headline), '') = ''"""
+            ).fetchall()
+            for u in bad_und:
+                findings.append({
+                    "stage": "1H",
+                    "module_name": "understanding",
+                    "capture_id": int(u["capture_id"]),
+                    "source_id": int(u["source_id"]),
+                    "operation": "validate_understanding_output",
+                    "outcome_kind": "failure",
+                    "error_code": "FALSE_SUCCESS_EMPTY_SUMMARY",
+                    "category": "false_success",
+                    "root_cause": "Content understanding marked completed but headline and brief_summary are both empty.",
+                    "severity": "medium",
+                    "retryable": True,
+                    "affected_output": f"content_understanding#{u['id']}",
+                    "original_message": f"content_understanding#{u['id']} completed with empty summary output.",
+                    "actionable_hint": "Re-run Stage 1H understanding or mark honestly as insufficient_content.",
+                    "diagnostic_context": {"understanding_id": int(u["id"]), "total_input_words": int(u["total_input_words"] or 0)},
+                })
+
+            # 6) False-success media/visual (1D / 1E)
+            bad_med = conn.execute(
+                """SELECT id, source_id, capture_id, asr_status, media_rel_path FROM media_analysis
+                   WHERE status = 'completed' AND has_audio = 1 AND asr_status = 'completed' AND COALESCE(TRIM(transcript), '') = ''"""
+            ).fetchall()
+            for md in bad_med:
+                findings.append({
+                    "stage": "1D",
+                    "module_name": "media",
+                    "capture_id": int(md["capture_id"]),
+                    "source_id": int(md["source_id"]),
+                    "operation": "validate_media_output",
+                    "outcome_kind": "partial",
+                    "error_code": "SILENT_EMPTY_TRANSCRIPT",
+                    "category": "silent_failure",
+                    "root_cause": "Media analysis reported audio + completed ASR, but transcript is empty.",
+                    "severity": "low",
+                    "retryable": True,
+                    "affected_output": f"media_analysis#{md['id']}",
+                    "original_message": f"media_analysis#{md['id']} has_audio=1 with empty transcript.",
+                    "actionable_hint": "Verify audio contains audible speech (not music-only or muted).",
+                    "diagnostic_context": {"media_id": int(md["id"]), "media_rel_path": md["media_rel_path"]},
+                })
+
+            bad_vis = conn.execute(
+                """SELECT id, source_id, capture_id, kept_frames_count FROM visual_analysis
+                   WHERE status = 'completed' AND COALESCE(kept_frames_count, 0) = 0"""
+            ).fetchall()
+            for vs in bad_vis:
+                findings.append({
+                    "stage": "1E",
+                    "module_name": "visual",
+                    "capture_id": int(vs["capture_id"]),
+                    "source_id": int(vs["source_id"]),
+                    "operation": "validate_visual_output",
+                    "outcome_kind": "failure",
+                    "error_code": "FALSE_SUCCESS_ZERO_FRAMES",
+                    "category": "false_success",
+                    "root_cause": "Visual analysis marked completed but kept_frames_count is 0.",
+                    "severity": "medium",
+                    "retryable": True,
+                    "affected_output": f"visual_analysis#{vs['id']}",
+                    "original_message": f"visual_analysis#{vs['id']} completed with 0 extracted frames.",
+                    "actionable_hint": "Re-run frame extraction or verify video/image file is not corrupted.",
+                    "diagnostic_context": {"visual_id": int(vs["id"])},
+                })
+
+            # 7) File captures pointing to missing files on disk (1A)
+            file_caps = conn.execute("SELECT id, stored_filename, original_filename FROM captures WHERE input_kind = 'file'").fetchall()
+            captures_dir = Path(str(payload.get("captures_dir") or (APP_ROOT / "data" / "captures"))).resolve()
+            missing_files: list[dict[str, Any]] = []
+            for fc in file_caps:
+                sf = str(fc["stored_filename"] or "")
+                if not sf or "/" in sf or "\\" in sf or ".." in sf:
+                    missing_files.append({"capture_id": int(fc["id"]), "stored_filename": sf, "reason": "invalid_filename"})
+                    continue
+                target = (captures_dir / sf).resolve()
+                if not str(target).startswith(str(captures_dir) + os.sep) or not target.exists() or target.stat().st_size == 0:
+                    missing_files.append({"capture_id": int(fc["id"]), "stored_filename": sf, "reason": "missing_or_empty"})
+            for mf in missing_files:
+                findings.append({
+                    "stage": "1A",
+                    "module_name": "capture",
+                    "capture_id": mf["capture_id"],
+                    "source_id": None,
+                    "operation": "verify_capture_file_integrity",
+                    "outcome_kind": "failure",
+                    "error_code": "MISSING_OR_CORRUPT_CAPTURE_FILE",
+                    "category": "corrupted_file",
+                    "root_cause": f"Capture file reference check failed ({mf['reason']}).",
+                    "severity": "high",
+                    "retryable": False,
+                    "affected_output": f"captures#{mf['capture_id']}",
+                    "original_message": f"Stored capture file '{mf['stored_filename']}' failed disk check ({mf['reason']}).",
+                    "actionable_hint": "Re-upload the original file or restore from local backup.",
+                    "diagnostic_context": mf,
+                })
+
+            # Persist only new findings (idempotent per open fingerprint + affected_output)
+            inserted_ids: list[int] = []
+            def _do_persist_findings() -> None:
+                for f in findings:
+                    fp_src = f"{f['stage']}|{f['error_code']}|{f['category']}|{f['root_cause']}|{f['operation']}"
+                    fp = hashlib.sha256(fp_src.encode("utf-8")).hexdigest()[:24]
+                    exists = conn.execute(
+                        "SELECT id FROM stage1_error_events WHERE fingerprint = ? AND COALESCE(affected_output,'') = ? AND resolution_status IN ('open','retrying','unresolved') AND is_synthetic = 0 LIMIT 1",
+                        (fp, f.get("affected_output") or ""),
+                    ).fetchone()
+                    if exists is not None:
+                        continue
+                    cur = conn.execute(
+                        """INSERT INTO stage1_error_events (
+                            fingerprint, stage, module_name, source_id, capture_id, run_id,
+                            operation, outcome_kind, error_code, category, root_cause,
+                            severity, retryable, affected_output, original_message, stack_trace,
+                            actionable_hint, fallback_used, diagnostic_context_json,
+                            attempt_number, resolution_status, is_synthetic, occurred_at, resolved_at
+                        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        (
+                            fp, f["stage"], f["module_name"], f.get("source_id"), f.get("capture_id"), f.get("run_id"),
+                            f["operation"], f["outcome_kind"], f["error_code"], f["category"], f["root_cause"],
+                            f["severity"], 1 if f["retryable"] else 0, f.get("affected_output"),
+                            _s1_redact_text(f["original_message"], 2000), None,
+                            _s1_redact_text(f["actionable_hint"], 500), None,
+                            json.dumps(_s1_redact_obj(f.get("diagnostic_context") or {})),
+                            1, "open", 0, now, None,
+                        ),
+                    )
+                    inserted_ids.append(int(cur.lastrowid))
+
+            _with_retry(_do_persist_findings)
+            _emit({
+                "ok": True,
+                "scanned_at": now,
+                "findings_total": len(findings),
+                "newly_logged": len(inserted_ids),
+                "inserted_ids": inserted_ids,
+                "findings": findings,
+                "stuck_runs_found": len(stuck_runs),
+                "missing_files_found": len(missing_files),
             })
             return
 

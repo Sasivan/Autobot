@@ -13,7 +13,12 @@ export const ALLOWED_CAPTURE_EXTENSIONS = new Set([
   '.md',
   '.markdown',
   '.csv',
+  '.tsv',
   '.json',
+  '.docx',
+  '.xlsx',
+  '.pptx',
+  '.epub',
   // Images (SVG intentionally excluded)
   '.png',
   '.jpg',
@@ -176,7 +181,7 @@ export function validateCaptureFileMeta(
   if (!ext || !ALLOWED_CAPTURE_EXTENSIONS.has(ext)) {
     return {
       ok: false,
-      error: `Unsupported file type (${ext || 'no extension'}). Allowed: PDF, TXT, MD, CSV, JSON, PNG/JPG/WEBP/GIF, MP3/WAV/M4A/OGG/FLAC/AAC, MP4/MOV/WEBM/MKV.`,
+      error: `Unsupported file type (${ext || 'no extension'}). Allowed: PDF, TXT, MD, CSV, TSV, JSON, DOCX, XLSX, PPTX, EPUB, PNG/JPG/WEBP/GIF, MP3/WAV/M4A/OGG/FLAC/AAC, MP4/MOV/WEBM/MKV.`,
       code: 'unsupported_file_type',
     };
   }

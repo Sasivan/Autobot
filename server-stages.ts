@@ -17,6 +17,39 @@ import {
   sanitizeAndNormalizeUrl,
   validatePublicTargetUrl,
 } from './server-resource-enrichment.ts';
+import {
+  runStage3AVerificationChecks,
+  runStage3BVerificationChecks,
+} from './server-research-lab.ts';
+import {
+  runStage3CVerificationChecks,
+  runStage3DVerificationChecks,
+} from './server-repo-research.ts';
+import { runStage3EVerificationChecks } from './server-claim-verification.ts';
+import {
+  runStage3FVerificationChecks,
+  runStage3GVerificationChecks,
+} from './server-trust-history.ts';
+import {
+  computeGraphSummary,
+  runStage4AVerificationChecks,
+  runStage4BVerificationChecks,
+  runStage4CVerificationChecks,
+  type PersistedRelationship,
+  type RelVerificationStats,
+} from './server-relationships.ts';
+import {
+  runStage4DVerificationChecks,
+  runStage4EVerificationChecks,
+  runStage4FVerificationChecks,
+  runStage4GVerificationChecks,
+  runStage4HVerificationChecks,
+  type DiscoveredCandidateRecord,
+  type HybridPairRecord,
+  type KnowledgeGraphSnapshotData,
+  type Stage4BStats,
+  type StoredEmbeddingRecord,
+} from './server-stage4-semantic.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname);
@@ -359,206 +392,321 @@ const STAGE_DEFINITIONS: StageDefinition[] = [
     number: 3,
     title: 'External Web Verification & Enrichment',
     description:
-      'Stage 3A (Resource Enrichment) is implemented for lightweight public metadata enrichment on existing canonical resources. Substages 3B–3G remain planned.',
-    implementation_status: 'Partially completed',
+      'Stages 3A–3G are complete in the Research Lab: resource enrichment, website inspection, repository intelligence, modular research, offline claim verification, explainable source trust & citations (BibTeX/CSL-JSON/RIS/APA), and RFC 6902 versioned history with croner refresh scheduling.',
+    implementation_status: 'Completed',
     substages: [
       {
         id: '3A',
         stage_number: 3,
         title: 'Resource Enrichment',
-        purpose: 'Collect publicly available basic metadata (title, site/repo name, description, canonical URL, domain, preview image, GitHub owner/description) for existing canonical resources with caching and safe retries.',
-        technologies: ['Node.js fetch', 'SSRF DNS/IP guard', 'HTML meta/OG parser', 'GitHub public REST API (unauthenticated)'],
+        purpose: 'Enrich canonical resources with zero-auth public metadata (GitHub, npm, PyPI, Crossref, HTML meta, JSON-LD), per-field provenance, conflict diffs, caching, safe opt-in apply, and failure preservation.',
+        technologies: ['Node.js fetch', 'SSRF DNS/IP guard', 'linkedom', 'Public REST APIs (no auth)', 'Zod'],
         ai_models: [],
-        backend_files: ['server-resource-enrichment.ts', 'server.ts', 'scripts/bridge.py'],
-        db_tables: ['entities', 'source_pages'],
-        frontend_components: ['src/components/ResourcesView.tsx'],
+        backend_files: ['server-research-lab.ts', 'server-resource-enrichment.ts', 'server.ts', 'scripts/bridge.py'],
+        db_tables: ['resource_enrichments', 'research_lab_runs', 'central_resources', 'resource_audit_log'],
+        frontend_components: ['src/components/ResearchLabView.tsx', 'src/components/ResourcesView.tsx'],
         implementation_status: 'Completed',
         test_cases: [
-          'Enriches public website HTML metadata without creating duplicates',
-          'Enriches public GitHub repository metadata without authentication',
-          'Blocks private/loopback URLs and handles invalid URLs gracefully',
-          'Preserves previous metadata when retry enrichment fails',
+          'Enriches GitHub, npm, PyPI, Crossref, and public HTML/JSON-LD metadata with provenance',
+          'Blocks private/loopback/metadata URLs and handles invalid URLs safely',
+          'Preserves previous valid metadata on refresh failures',
+          'Requires explicit opt-in before applying fields to central_resources (audited)',
         ],
         known_limitations: [
-          'Does not crawl page bodies, inspect repository source code, compute trust scores, or resolve unverified Stage 2C candidates.',
+          'Zero-auth public APIs may rate-limit (e.g. GitHub unauthenticated limit); falls back to HTML metadata when rate-limited.',
         ],
       },
       {
         id: '3B',
         stage_number: 3,
-        title: 'Live URL Reachability & Status Check',
-        purpose: 'Verify whether discovered resource URLs are live, moved, or dead without mutating user notes.',
-        technologies: ['Node.js fetch', 'Cache TTL metadata'],
+        title: 'Website Inspection',
+        purpose: 'Run structured single-page website inspection covering security headers, robots.txt (RFC 9309), OpenGraph/JSON-LD structured data, Readability article extraction, deterministic accessibility checks, and static performance metrics.',
+        technologies: ['linkedom (ISC)', '@mozilla/readability (Apache-2.0)', 'robots-parser (MIT)', 'tldts (MIT)', 'Manual redirect SSRF guard'],
         ai_models: [],
-        backend_files: [],
-        db_tables: ['source_pages'],
-        frontend_components: [],
-        implementation_status: 'Planned',
-        test_cases: ['Records HTTP status and last-checked timestamp', 'Handles timeouts gracefully'],
-        known_limitations: ['Planned — not yet implemented.'],
+        backend_files: ['server-research-lab.ts', 'server.ts', 'scripts/bridge.py'],
+        db_tables: ['website_inspections', 'research_lab_runs'],
+        frontend_components: ['src/components/ResearchLabView.tsx'],
+        implementation_status: 'Completed',
+        test_cases: [
+          'Extracts structured metadata, JSON-LD types, and syntax errors safely',
+          'Extracts main article text, excerpt, word count, and headings via Readability',
+          'Audits structural accessibility issues (lang, title, zoom, alt, labels, headings)',
+          'Parses robots.txt rules, crawl-delay, and sitemap directives',
+          'Reports static performance metrics, security headers, and redirect chain',
+        ],
+        known_limitations: [
+          'Static HTML inspection only — does not execute client-side JavaScript via headless browsers or crawl multi-page sites.',
+        ],
       },
       {
         id: '3C',
         stage_number: 3,
-        title: 'Official Metadata & OpenGraph Extraction',
-        purpose: 'Extract page title, description, canonical link, and favicon from verified resource pages.',
-        technologies: ['HTML meta parser', 'OpenGraph'],
+        title: 'Repository Intelligence',
+        purpose: 'Analyze public GitHub and GitLab repositories using zero-auth public REST APIs and offline README/manifest parsers (marked, smol-toml, yaml) for languages, dependencies, releases, activity tier, community files, and deduplicated related resources.',
+        technologies: ['GitHub/GitLab public REST APIs (no auth)', 'marked (MIT)', 'smol-toml (BSD-3-Clause)', 'yaml (ISC)', 'Safe URL guard'],
         ai_models: [],
-        backend_files: [],
-        db_tables: ['entities', 'source_pages'],
-        frontend_components: [],
-        implementation_status: 'Planned',
-        test_cases: ['Extracts title and description from reachable docs page'],
-        known_limitations: ['Planned — not yet implemented.'],
+        backend_files: ['server-repo-research.ts', 'server-research-lab.ts', 'server.ts', 'scripts/bridge.py'],
+        db_tables: ['repo_intelligence', 'research_lab_runs'],
+        frontend_components: ['src/components/ResearchLabView.tsx', 'src/components/ResearchLab3C3D.tsx'],
+        implementation_status: 'Completed',
+        test_cases: [
+          'Parses GitHub & GitLab URLs into deduplicated canonical keys',
+          'Extracts README headings, summary, install commands, badges, and docs links via marked AST',
+          'Parses package.json, pyproject.toml, Cargo.toml, requirements.txt, go.mod, CITATION.cff, and docker-compose.yml offline',
+          'Surfaces unauthenticated API rate limits honestly and preserves prior valid analysis',
+        ],
+        known_limitations: [
+          'Unauthenticated GitHub API requests share a 60 req/hr per-IP limit; private repositories are intentionally not accessed.',
+          'Deep git commit-graph traversal and multi-branch code AST scanning are out of scope.',
+        ],
       },
       {
         id: '3D',
         stage_number: 3,
-        title: 'GitHub Repository Public Enrichment',
-        purpose: 'Fetch public repository description, stars, license, and primary language from GitHub metadata.',
-        technologies: ['GitHub public REST API (unauthenticated)'],
+        title: 'Resource Research',
+        purpose: 'Modular research framework covering both repository and non-repository resources (packages, papers, docs, websites, tools, profiles, and URL-less vault items) combining public APIs, HTML/Readability, RSS/Atom feeds, sitemaps, robots.txt, and offline local vault context.',
+        technologies: ['linkedom (ISC)', '@mozilla/readability (Apache-2.0)', 'robots-parser (MIT)', 'npm/PyPI/Crossref public APIs', 'Local SQLite vault context'],
         ai_models: [],
-        backend_files: [],
-        db_tables: ['entities', 'source_pages'],
-        frontend_components: [],
-        implementation_status: 'Planned',
-        test_cases: ['Enriches owner/repo with stars and license'],
-        known_limitations: ['Planned — not yet implemented.'],
+        backend_files: ['server-repo-research.ts', 'server-research-lab.ts', 'server.ts', 'scripts/bridge.py'],
+        db_tables: ['resource_research', 'research_lab_runs', 'central_resources', 'resource_evidence_map'],
+        frontend_components: ['src/components/ResearchLabView.tsx', 'src/components/ResearchLab3C3D.tsx'],
+        implementation_status: 'Completed',
+        test_cases: [
+          'Routes repository, package, paper, docs, website, and URL-less resources through modular adapters',
+          'Parses RSS/Atom feeds and XML sitemaps locally with linkedom',
+          'Deduplicates related resources and preserves provenance on every extracted key fact',
+          'Operates gracefully offline using local Stage 2 vault evidence and cross-references',
+        ],
+        known_limitations: [
+          'Static HTTP/HTML retrieval only — does not run headless browsers or paid web search APIs (search resolution is planned for Stage 3E).',
+        ],
       },
       {
         id: '3E',
         stage_number: 3,
-        title: 'Contextual Candidate Search Resolution',
-        purpose: 'Match unverified Stage 2C candidates against free search sources and present ranked proposals.',
-        technologies: ['Free search adapters', 'Evidence ranking'],
+        title: 'Claim Extraction & Verification',
+        purpose: 'Extract atomic claims with exact verbatim provenance from captures, inspections, repositories, and research dossiers, then verify offline against independent vault evidence while suppressing echoes and duplicates.',
+        technologies: ['MiniSearch (BM25/TF-IDF)', 'compromise NLP', 'fastest-levenshtein', 'SQLite audit trail'],
         ai_models: [],
-        backend_files: [],
-        db_tables: ['resource_candidates'],
-        frontend_components: [],
-        implementation_status: 'Planned',
-        test_cases: ['Ranks top candidate matches with supporting URLs'],
-        known_limitations: ['Planned — not yet implemented.'],
+        backend_files: ['server-claim-verification.ts', 'scripts/bridge.py', 'server.ts'],
+        db_tables: ['extracted_claims', 'claim_verifications'],
+        frontend_components: ['src/components/ResearchLabView.tsx', 'src/components/ResearchLab3E.tsx'],
+        implementation_status: 'Completed',
+        test_cases: [
+          'Extracts claims with verbatim source text, polarity, and structured slots',
+          'Blocks repetition and same-origin echoes from counting as independent verification',
+          'Detects conflicting/mixed evidence across independent registries',
+          'Handles missing sources and unsafe URL schemes safely',
+        ],
+        known_limitations: [
+          'Offline vault verification only — does not perform live external web search for missing evidence.',
+          'Deterministic rule and lexical/slot matching; complex paraphrase entailment is deferred until optional local NLI review.',
+        ],
       },
       {
         id: '3F',
         stage_number: 3,
-        title: 'Evidence-Backed Verification Scoring',
-        purpose: 'Compute deterministic verification confidence combining mention type, URL check, and metadata agreement.',
-        technologies: ['Scoring pipeline'],
+        title: 'Trust, Citations & Contradiction Assessment',
+        purpose: 'Compute deterministic source trust scores with 6 explainable factors, compile traceable evidence citations (BibTeX, CSL-JSON, RIS, APA), and manage contradiction resolutions without erasing provenance.',
+        technologies: ['Deterministic trust rubric', 'CSL-JSON / BibTeX / RIS / APA exporter', 'Safe URL guard', 'SQLite audit trail'],
         ai_models: [],
-        backend_files: [],
-        db_tables: ['entities'],
-        frontend_components: [],
-        implementation_status: 'Planned',
-        test_cases: ['Explains every verification score factor'],
-        known_limitations: ['Planned — not yet implemented.'],
+        backend_files: ['server-trust-history.ts', 'scripts/bridge.py', 'server.ts'],
+        db_tables: ['source_trust_assessments', 'evidence_citations', 'contradiction_resolutions'],
+        frontend_components: ['src/components/ResearchLabView.tsx', 'src/components/ResearchLab3F.tsx'],
+        implementation_status: 'Completed',
+        test_cases: [
+          'Scores source trust with 6 transparent factors summing to 0–100',
+          'Compiles valid BibTeX, CSL-JSON, RIS, and APA citations with safe URL sanitization',
+          'Resolves and reverts contradiction decisions while preserving prior positions and provenance',
+          'Persists assessments and citations without duplicate keys in SQLite',
+        ],
+        known_limitations: [
+          'Heuristic source credibility rubric based on vault signals (HTTPS, headers, license clarity, releases, and claim corroboration); domain allowlists are non-exhaustive.',
+          'Exported citations derive from captured/enriched metadata and may lack formal DOI or volume numbers for informal web posts.',
+        ],
       },
       {
         id: '3G',
         stage_number: 3,
-        title: 'Human Review & Approval Queue',
-        purpose: 'Provide a focused queue to approve, edit, or dismiss proposed external enrichments.',
-        technologies: ['React queue UI'],
+        title: 'Research History, Diffs & Refresh Scheduling',
+        purpose: 'Maintain versioned research snapshots across stages 3A–3F with RFC 6902 structural diffs, zero-change digest idempotency, croner-powered offline refresh schedules, and failure-preserving caching.',
+        technologies: ['croner (MIT)', 'fast-json-patch (MIT, RFC 6902)', 'SHA-256 canonical digest', 'SQLite snapshots'],
         ai_models: [],
-        backend_files: [],
-        db_tables: ['entities', 'resource_candidates'],
-        frontend_components: [],
-        implementation_status: 'Planned',
-        test_cases: ['Approving promotes candidate cleanly without duplicates'],
-        known_limitations: ['Planned — not yet implemented.'],
+        backend_files: ['server-trust-history.ts', 'scripts/bridge.py', 'server.ts'],
+        db_tables: ['research_snapshots', 'research_refresh_schedules', 'research_lab_runs'],
+        frontend_components: ['src/components/ResearchLabView.tsx', 'src/components/ResearchLab3G.tsx'],
+        implementation_status: 'Completed',
+        test_cases: [
+          'Detects field-level changes via RFC 6902 JSON diffs across snapshot versions',
+          'Skips identical states via SHA-256 digest idempotency',
+          'Validates cron expressions and computes next runs offline with croner',
+          'Preserves prior valid snapshots when offline or unreachable',
+        ],
+        known_limitations: [
+          'Refresh execution is driven on-demand or via scheduled due-queue runs rather than an external OS cron daemon.',
+          'Offline mode intentionally preserves prior valid snapshots without claiming fresh live network retrieval.',
+        ],
       },
     ],
   },
   {
     number: 4,
-    title: 'Semantic Search & Retrieval',
+    title: 'Knowledge Graph & Relationships',
     description:
-      'Planned: combine SQLite FTS5 keyword search with local vector embeddings across summaries, transcripts, and OCR chunks for natural-language recall.',
-    implementation_status: 'Planned',
+      'Completed Stage 4 (4A–4H): unified typed relationship engine, local Xenova/bge-small-en-v1.5 384-d semantic embeddings, explainable hybrid similarity (MiniSearch + graphology), Louvain + ForceAtlas2 knowledge graph, automatic candidate discovery, and interactive path/cluster exploration.',
+    implementation_status: 'Completed',
     substages: [
       {
         id: '4A',
         stage_number: 4,
-        title: 'SQLite FTS5 Full-Text Query Interface',
-        purpose: 'Expose ranked FTS5 search across captions, transcripts, OCR, summaries, and keywords.',
-        technologies: ['SQLite FTS5', 'BM25 ranking'],
+        title: 'Reel-to-Content Relationships',
+        purpose: 'Connect reels and captures via typed directed edges to transcripts, visual OCR, web/repo extractions, summaries, and extracted claims.',
+        technologies: ['SQLite relationship index', 'graphology', 'Zod validation'],
         ai_models: [],
-        backend_files: [],
-        db_tables: ['item_fts'],
-        frontend_components: [],
-        implementation_status: 'Planned',
-        test_cases: ['Returns highlighted snippets matching transcript phrases'],
-        known_limitations: ['Planned — not yet implemented.'],
+        backend_files: ['server-relationships.ts', 'server.ts', 'scripts/bridge.py'],
+        db_tables: ['knowledge_relationships', 'relationship_audit_log', 'relationship_build_runs'],
+        frontend_components: ['src/components/RelationshipLabView.tsx'],
+        implementation_status: 'Completed',
+        test_cases: [
+          'Links reels & captures deterministically to transcripts, OCR, web/repo extracts, summaries, and claims',
+          'Stores direction, inverse labels, extraction provenance, and deduplicates repeat captures',
+        ],
+        known_limitations: [
+          'Deterministic foreign-key and URL/shortcode trace links; implicit semantic alignment is discovered in 4D–4G.',
+        ],
       },
       {
         id: '4B',
         stage_number: 4,
-        title: 'Local Embedding Generation Pipeline',
-        purpose: 'Compute float32 embeddings locally for summaries and chunked transcripts/OCR.',
-        technologies: ['@huggingface/transformers', 'ONNX Runtime'],
-        ai_models: ['Local sentence-embedding model (TBD)'],
-        backend_files: [],
-        db_tables: ['item_vec', 'item_chunk_vec'],
-        frontend_components: [],
-        implementation_status: 'Planned',
-        test_cases: ['Stores deterministic float32 blobs keyed by content digest'],
-        known_limitations: ['Planned — not yet implemented.'],
+        title: 'Resource-to-Resource Relationships',
+        purpose: 'Build directed and undirected links across canonical resources (dependencies, homepages, platform hosting, author handles, merge lineage, co-occurrence) with graphology metrics & shortest paths.',
+        technologies: ['graphology', 'graphology-metrics', 'graphology-shortest-path', 'graphology-traversal'],
+        ai_models: [],
+        backend_files: ['server-relationships.ts', 'server.ts', 'scripts/bridge.py'],
+        db_tables: ['knowledge_relationships', 'relationship_audit_log'],
+        frontend_components: ['src/components/RelationshipLabView.tsx'],
+        implementation_status: 'Completed',
+        test_cases: [
+          'Extracts dependency/homepage/hosting links from Stage 3C manifests and Stage 2 registry',
+          'Supports reversible manual creation, direction reversal, confidence editing, rejection, and shortest-path lookup',
+        ],
+        known_limitations: [
+          'Co-occurrence requires at least 2 shared captures on core tool/repo resources to avoid noisy O(N^2) clutter.',
+        ],
       },
       {
         id: '4C',
         stage_number: 4,
-        title: 'Hybrid Keyword + Vector Ranking',
-        purpose: 'Fuse BM25 and cosine similarity scores via reciprocal rank fusion (RRF).',
-        technologies: ['Reciprocal Rank Fusion'],
+        title: 'Source-to-Resource Relationships',
+        purpose: 'Link originating captures, Stage 2 evidence maps, and Stage 3 inspections/repo-intel/dossiers/citations/claims back into canonical resources with multi-evidence deduplication.',
+        technologies: ['Cross-source trace resolver', 'UNIQUE relationship_key dedup', 'Audit snapshots'],
         ai_models: [],
-        backend_files: [],
-        db_tables: ['item_fts', 'item_vec'],
-        frontend_components: [],
-        implementation_status: 'Planned',
-        test_cases: ['Beats keyword-only recall on paraphrased queries'],
-        known_limitations: ['Planned — not yet implemented.'],
+        backend_files: ['server-relationships.ts', 'server.ts', 'scripts/bridge.py'],
+        db_tables: ['knowledge_relationships', 'resource_evidence_map', 'evidence_citations'],
+        frontend_components: ['src/components/RelationshipLabView.tsx'],
+        implementation_status: 'Completed',
+        test_cases: [
+          'Collapses repeated mentions into single edges with stacked supporting_evidence entries',
+          'Resolves full cross-source traceability chain from Stage 1 capture through Stage 3 citations',
+        ],
+        known_limitations: [
+          'Manual overrides (`is_user_edited=1`) are preserved across automatic rebuilds until explicitly reverted.',
+        ],
       },
       {
         id: '4D',
         stage_number: 4,
-        title: 'Timestamped Moment Jump Search',
-        purpose: 'Search directly to the exact video timestamp where a phrase or tool appeared.',
-        technologies: ['item_chunk_vec', 'Video seek integration'],
-        ai_models: [],
-        backend_files: [],
-        db_tables: ['item_chunk_vec'],
-        frontend_components: [],
-        implementation_status: 'Planned',
-        test_cases: ['Returns matching ms timestamp and jumps player cleanly'],
-        known_limitations: ['Planned — not yet implemented.'],
+        title: 'Semantic Embeddings',
+        purpose: 'Generate and cache 384-dimensional normalized local embeddings across resources, reels, captures, and claims keyed by SHA-256 content_digest for incremental skip-if-unchanged indexing and natural-language semantic search.',
+        technologies: ['@huggingface/transformers (q8 ONNX)', 'SQLite BLOB vector store', 'item_vec sync'],
+        ai_models: ['Xenova/bge-small-en-v1.5 (384-d quantized)'],
+        backend_files: ['server-stage4-semantic.ts', 'server.ts', 'scripts/bridge.py'],
+        db_tables: ['semantic_embeddings', 'item_vec'],
+        frontend_components: ['src/components/RelationshipLab4D4H.tsx', 'src/components/RelationshipLabView.tsx'],
+        implementation_status: 'Completed',
+        test_cases: [
+          'Indexes resources, reels, captures, and claims with unit-normalized 384-d Float32 vectors',
+          'Skips unchanged content_digest rows on incremental re-runs and answers live cosine semantic search queries',
+        ],
+        known_limitations: [
+          'Linear in-memory cosine scan (~sub-5ms for personal vault scale); ANN indexing unnecessary below ~10k entities.',
+        ],
       },
       {
         id: '4E',
         stage_number: 4,
-        title: 'Faceted Cross-Entity Filtering',
-        purpose: 'Filter search results simultaneously by resource category, tag, collection, and date.',
-        technologies: ['SQLite composite queries'],
-        ai_models: [],
-        backend_files: [],
-        db_tables: ['entities', 'entity_mentions', 'collection'],
-        frontend_components: [],
-        implementation_status: 'Planned',
-        test_cases: ['Combines resource filter with status and tag filters'],
-        known_limitations: ['Planned — not yet implemented.'],
+        title: 'Hybrid Similarity',
+        purpose: 'Score entity pairs and custom queries with configurable weights combining 4D semantic cosine, MiniSearch BM25 lexical matching, graphology neighbor/path overlap, and domain/category provenance.',
+        technologies: ['MiniSearch (MIT)', 'graphology shortest-path & 1-hop Jaccard', 'Cosine similarity'],
+        ai_models: ['Xenova/bge-small-en-v1.5'],
+        backend_files: ['server-stage4-semantic.ts', 'server.ts', 'scripts/bridge.py'],
+        db_tables: ['hybrid_similarity_pairs', 'semantic_embeddings', 'knowledge_relationships'],
+        frontend_components: ['src/components/RelationshipLab4D4H.tsx'],
+        implementation_status: 'Completed',
+        test_cases: [
+          'Computes explainable factor breakdowns (matched_terms, shared_neighbors, shortest_path_hops, same_domain)',
+          'Supports interactive ad-hoc weight tuning and free-text vs entity comparison',
+        ],
+        known_limitations: [
+          'Batch pairwise storage stores top high-signal pairs above threshold rather than all O(N^2) low-scoring combinations.',
+        ],
       },
       {
         id: '4F',
         stage_number: 4,
-        title: 'Saved Searches & Smart Views',
-        purpose: 'Persist reusable filter presets and dynamic smart collections in SQLite.',
-        technologies: ['SQLite query definitions'],
+        title: 'Knowledge Graph',
+        purpose: 'Construct a unified knowledge graph snapshot reusing 4A–4C + promoted 4G edges, computing Louvain modularity communities, connected components, centrality metrics, and deterministic ForceAtlas2 2D coordinates.',
+        technologies: ['graphology', 'graphology-communities-louvain (MIT)', 'graphology-layout-forceatlas2 (MIT)', 'graphology-metrics'],
         ai_models: [],
-        backend_files: [],
-        db_tables: ['collection'],
-        frontend_components: [],
-        implementation_status: 'Planned',
-        test_cases: ['Reloading restores saved query results dynamically'],
-        known_limitations: ['Planned — not yet implemented.'],
+        backend_files: ['server-stage4-semantic.ts', 'server.ts', 'scripts/bridge.py'],
+        db_tables: ['knowledge_graph_snapshots', 'knowledge_relationships'],
+        frontend_components: ['src/components/RelationshipLab4D4H.tsx'],
+        implementation_status: 'Completed',
+        test_cases: [
+          'Builds reproducible circular-seeded ForceAtlas2 spatial coordinates across all active edges',
+          'Detects Louvain communities and persists modularity/density metrics without altering curated 4A–4C edges',
+        ],
+        known_limitations: [
+          'ForceAtlas2 layout is precomputed server-side into viewport coordinates for responsive SVG rendering without client CPU lag.',
+        ],
+      },
+      {
+        id: '4G',
+        stage_number: 4,
+        title: 'Relationship Discovery',
+        purpose: 'Discover implicit candidate relationships beyond deterministic 4A–4C extraction using 4E hybrid similarity, 2-hop triadic bridge closure, and Louvain community term overlap with reversible Promote/Dismiss/Revert controls.',
+        technologies: ['Triadic bridge inference', 'Hybrid similarity ranking', 'Reversible curation audit log'],
+        ai_models: ['Xenova/bge-small-en-v1.5'],
+        backend_files: ['server-stage4-semantic.ts', 'server.ts', 'scripts/bridge.py'],
+        db_tables: ['discovered_relationships', 'knowledge_relationships', 'relationship_audit_log'],
+        frontend_components: ['src/components/RelationshipLab4D4H.tsx'],
+        implementation_status: 'Completed',
+        test_cases: [
+          'Discovers non-trivial candidate edges with transparent provenance, factor scores, and zero self-loops',
+          'Promoting writes reversible 4g edges into knowledge_relationships while keeping manual 4A–4C curation untouched',
+        ],
+        known_limitations: [
+          'Inferred candidates remain in discovered_relationships until explicitly promoted by the user into the active graph.',
+        ],
+      },
+      {
+        id: '4H',
+        stage_number: 4,
+        title: 'Knowledge Graph Exploration',
+        purpose: 'Interactive ForceAtlas2 graph explorer with Louvain cluster filtering, multi-facet scope/type/confidence filters, node focus inspector with 4D semantic neighbor recommendations, and undirected/directed/multi-path analysis.',
+        technologies: ['Interactive ForceAtlas2 SVG canvas', 'Multi-mode BFS/bidirectional pathfinder', 'Louvain cluster filter'],
+        ai_models: [],
+        backend_files: ['server-stage4-semantic.ts', 'server.ts'],
+        db_tables: ['knowledge_graph_snapshots', 'knowledge_relationships', 'semantic_embeddings'],
+        frontend_components: ['src/components/RelationshipLab4D4H.tsx', 'src/components/AppSidebar.tsx'],
+        implementation_status: 'Completed',
+        test_cases: [
+          'Filters graph live by scope (4A–4G), node type, Louvain community, confidence, and search query',
+          'Computes undirected shortest paths, strict directed paths, and alternative multi-hop paths alongside node focus details',
+        ],
+        known_limitations: [
+          'Viewport caps rendered edges at 420 per filtered view for 60fps SVG responsiveness; apply filters to drill into large subgraphs.',
+        ],
       },
     ],
   },
@@ -992,8 +1140,8 @@ export async function verifySubstage(
     throw new Error(`Unknown substage ID: ${substageId}`);
   }
 
-  // Substages 3B-6I remain planned — never fabricate a passing result.
-  if (sub.id !== '3A' && (sub.stage_number >= 3 || sub.implementation_status === 'Planned')) {
+  // Substages 4D-6I remain planned — never fabricate a passing result.
+  if (sub.stage_number >= 5 || sub.implementation_status === 'Planned') {
     const record: StageVerificationRecord = {
       substage_id: sub.id,
       stage_number: sub.stage_number,
@@ -1046,6 +1194,75 @@ export async function verifySubstage(
           checks.push({ name: 'shortcode test suite', ok: false, detail: 'No URL tests returned' });
         }
         record = resultFromChecks(sub, checks);
+        break;
+      }
+
+      case '3E': {
+        const statsRes = await deps.callBridge<{
+          ok?: boolean;
+          integrity?: string;
+          claims_total?: number;
+          claims_verified?: number;
+          claims_dups?: number;
+          verifications_total?: number;
+        }>({ op: 'research_stats' });
+        const r3e = runStage3EVerificationChecks({
+          integrity: statsRes.data?.integrity || 'unknown',
+          claims_total: statsRes.data?.claims_total ?? 0,
+          claims_verified: statsRes.data?.claims_verified ?? 0,
+          claims_dups: statsRes.data?.claims_dups ?? 0,
+          verifications_total: statsRes.data?.verifications_total ?? 0,
+        });
+        record = resultFromChecks(
+          sub,
+          r3e.checks.map((c) => ({ name: c.name, ok: c.passed, detail: c.detail })),
+        );
+        break;
+      }
+
+      case '3F': {
+        const statsRes = await deps.callBridge<{
+          ok?: boolean;
+          integrity?: string;
+          trust_total?: number;
+          trust_dups?: number;
+          citations_total?: number;
+          citations_dups?: number;
+          conflicts_total?: number;
+          conflicts_resolved?: number;
+        }>({ op: 'research_stats' });
+        const r3f = runStage3FVerificationChecks({
+          integrity: statsRes.data?.integrity || 'unknown',
+          trust_total: statsRes.data?.trust_total ?? 0,
+          trust_dups: statsRes.data?.trust_dups ?? 0,
+          citations_total: statsRes.data?.citations_total ?? 0,
+          citations_dups: statsRes.data?.citations_dups ?? 0,
+          conflicts_total: statsRes.data?.conflicts_total ?? 0,
+          conflicts_resolved: statsRes.data?.conflicts_resolved ?? 0,
+        });
+        record = resultFromChecks(
+          sub,
+          r3f.checks.map((c) => ({ name: c.name, ok: c.passed, detail: c.detail })),
+        );
+        break;
+      }
+
+      case '3G': {
+        const statsRes = await deps.callBridge<{
+          ok?: boolean;
+          integrity?: string;
+          snapshots_total?: number;
+          schedules_total?: number;
+        }>({ op: 'research_stats' });
+        const r3g = runStage3GVerificationChecks({
+          integrity: statsRes.data?.integrity || 'unknown',
+          snapshots_total: statsRes.data?.snapshots_total ?? 0,
+          schedules_total: statsRes.data?.schedules_total ?? 0,
+        });
+        record = resultFromChecks(
+          sub,
+          r3g.checks.map((c) => ({ name: c.name, ok: c.passed, detail: c.detail })),
+        );
         break;
       }
 
@@ -1339,49 +1556,164 @@ export async function verifySubstage(
       }
 
       case '3A': {
+        const statsRes = await deps.callBridge<{
+          ok?: boolean;
+          integrity?: string;
+          enrich_total?: number;
+          enrich_ok?: number;
+        }>({ op: 'research_stats' });
+        const checks = await runStage3AVerificationChecks({
+          ok: Boolean(statsRes.ok && statsRes.data?.ok),
+          integrity: statsRes.data?.integrity,
+          enrich_total: statsRes.data?.enrich_total,
+          enrich_ok: statsRes.data?.enrich_ok,
+        });
         const cleaned = sanitizeAndNormalizeUrl('https://example.com/tool?utm_source=ig&igsh=abc&id=7#frag');
-        const blockedScheme = sanitizeAndNormalizeUrl('javascript:alert(1)');
-        const localCheck = await validatePublicTargetUrl('http://127.0.0.1:3000/api/health');
-        const metaCheck = await validatePublicTargetUrl('http://169.254.169.254/latest/meta-data/');
         const ghValid = parseGithubRepoUrl('https://github.com/Zafer-Liu/hivedock');
-        const ghReserved = parseGithubRepoUrl('https://github.com/user-attachments/assets/abc');
         const htmlMeta = extractHtmlMetadata(
-          '<html><head><title>Test App</title><meta name="description" content="Sample desc"><meta property="og:image" content="/preview.png"><link rel="canonical" href="https://example.com/app?utm_source=x"></head></html>',
+          '<html><head><title>Test App</title><meta name="description" content="Sample desc"></head></html>',
           'https://example.com/page'
         );
-        const ec = db.enrichment_counts || {};
-        const enrichedTotal = (ec.enriched ?? 0) + (ec.partial ?? 0);
-        record = resultFromChecks(sub, [
-          {
-            name: 'URL normalization strips tracking & unsafe schemes',
-            ok: cleaned === 'https://example.com/tool?id=7' && blockedScheme === null,
-            detail: `normalized=${String(cleaned)}, javascript_blocked=${blockedScheme === null}`,
-          },
-          {
-            name: 'Public URL guard blocks loopback & metadata hosts',
-            ok: !localCheck.ok && !metaCheck.ok,
-            detail: `loopback_blocked=${!localCheck.ok}, metadata_blocked=${!metaCheck.ok}`,
-          },
-          {
-            name: 'GitHub repo parser handles real repo vs reserved path',
-            ok: ghValid?.owner === 'Zafer-Liu' && ghValid?.repo === 'hivedock' && ghReserved === null,
-            detail: `valid=${ghValid ? `${ghValid.owner}/${ghValid.repo}` : 'null'}, reserved_ignored=${ghReserved === null}`,
-          },
-          {
-            name: 'HTML metadata parser extracts title, description, canonical, image',
-            ok:
-              htmlMeta.official_title === 'Test App' &&
-              htmlMeta.description === 'Sample desc' &&
-              htmlMeta.canonical_url === 'https://example.com/app' &&
-              htmlMeta.preview_image === 'https://example.com/preview.png',
-            detail: `title=${String(htmlMeta.official_title)}, canonical=${String(htmlMeta.canonical_url)}, img=${String(htmlMeta.preview_image)}`,
-          },
-          {
-            name: 'Persisted canonical enrichment records with zero duplicates',
-            ok: (db.duplicate_entity_keys ?? 0) === 0 && enrichedTotal > 0,
-            detail: `enriched=${ec.enriched ?? 0}, partial=${ec.partial ?? 0}, failed=${ec.failed ?? 0}, unavailable=${ec.unavailable ?? 0}, dup_keys=${db.duplicate_entity_keys ?? 0}`,
-          },
+        checks.push({
+          name: 'Legacy Stage 3A enrichment helpers compatibility',
+          ok: cleaned === 'https://example.com/tool?id=7' && ghValid?.owner === 'Zafer-Liu' && htmlMeta.official_title === 'Test App',
+          detail: `norm=${String(cleaned)}, gh=${ghValid ? `${ghValid.owner}/${ghValid.repo}` : 'null'}, meta=${String(htmlMeta.official_title)}`,
+        });
+        record = resultFromChecks(sub, checks);
+        break;
+      }
+
+      case '3B': {
+        const statsRes = await deps.callBridge<{
+          ok?: boolean;
+          integrity?: string;
+          insp_total?: number;
+          insp_ok?: number;
+        }>({ op: 'research_stats' });
+        const checks = await runStage3BVerificationChecks({
+          ok: Boolean(statsRes.ok && statsRes.data?.ok),
+          integrity: statsRes.data?.integrity,
+          insp_total: statsRes.data?.insp_total,
+          insp_ok: statsRes.data?.insp_ok,
+        });
+        record = resultFromChecks(sub, checks);
+        break;
+      }
+
+      case '3C': {
+        const statsRes = await deps.callBridge<{
+          ok?: boolean;
+          integrity?: string;
+          repo_total?: number;
+          repo_ok?: number;
+          repo_dups?: number;
+        }>({ op: 'research_stats' });
+        const checks = await runStage3CVerificationChecks({
+          ok: Boolean(statsRes.ok && statsRes.data?.ok),
+          integrity: statsRes.data?.integrity,
+          repo_total: statsRes.data?.repo_total,
+          repo_ok: statsRes.data?.repo_ok,
+          repo_dups: statsRes.data?.repo_dups,
+        });
+        record = resultFromChecks(sub, checks);
+        break;
+      }
+
+      case '3D': {
+        const statsRes = await deps.callBridge<{
+          ok?: boolean;
+          integrity?: string;
+          rr_total?: number;
+          rr_ok?: number;
+          rr_dups?: number;
+        }>({ op: 'research_stats' });
+        const checks = await runStage3DVerificationChecks({
+          ok: Boolean(statsRes.ok && statsRes.data?.ok),
+          integrity: statsRes.data?.integrity,
+          rr_total: statsRes.data?.rr_total,
+          rr_ok: statsRes.data?.rr_ok,
+          rr_dups: statsRes.data?.rr_dups,
+        });
+        record = resultFromChecks(sub, checks);
+        break;
+      }
+
+      case '4A':
+      case '4B':
+      case '4C':
+      case '4D':
+      case '4E':
+      case '4F':
+      case '4G':
+      case '4H': {
+        const [statsRes, ovRes] = await Promise.all([
+          deps.callBridge<{ ok?: boolean } & Stage4BStats>({ op: 'rel_stats' }),
+          deps.callBridge<{ ok?: boolean; all_relationships?: PersistedRelationship[] }>({ op: 'rel_overview' }),
         ]);
+        const stats: Stage4BStats = {
+          integrity: statsRes.data?.integrity || 'unknown',
+          total: statsRes.data?.total ?? 0,
+          count_4a: statsRes.data?.count_4a ?? 0,
+          count_4b: statsRes.data?.count_4b ?? 0,
+          count_4c: statsRes.data?.count_4c ?? 0,
+          count_4g: statsRes.data?.count_4g ?? 0,
+          verified: statsRes.data?.verified ?? 0,
+          rejected: statsRes.data?.rejected ?? 0,
+          manual: statsRes.data?.manual ?? 0,
+          edited: statsRes.data?.edited ?? 0,
+          dups: statsRes.data?.dups ?? 0,
+          audit_count: statsRes.data?.audit_count ?? 0,
+          runs_count: statsRes.data?.runs_count ?? 0,
+          emb_total: statsRes.data?.emb_total ?? 0,
+          emb_dups: statsRes.data?.emb_dups ?? 0,
+          sim_pairs_total: statsRes.data?.sim_pairs_total ?? 0,
+          kg_snapshots_total: statsRes.data?.kg_snapshots_total ?? 0,
+          disc_total: statsRes.data?.disc_total ?? 0,
+          disc_candidate: statsRes.data?.disc_candidate ?? 0,
+          disc_promoted: statsRes.data?.disc_promoted ?? 0,
+          disc_dismissed: statsRes.data?.disc_dismissed ?? 0,
+          disc_dups: statsRes.data?.disc_dups ?? 0,
+        };
+        const allRels = (ovRes.data?.all_relationships || []) as PersistedRelationship[];
+        const scoped = allRels.filter((r) => r.scope === sub.id.toLowerCase());
+        let checks: Array<{ name: string; ok: boolean; detail: string }>;
+        if (sub.id === '4A') {
+          checks = runStage4AVerificationChecks(stats, scoped.slice(0, 20));
+        } else if (sub.id === '4B') {
+          checks = runStage4BVerificationChecks(stats, scoped.slice(0, 30), computeGraphSummary(allRels));
+        } else if (sub.id === '4C') {
+          checks = runStage4CVerificationChecks(stats, scoped.slice(0, 30));
+        } else if (sub.id === '4D') {
+          const embRes = await deps.callBridge<{ ok?: boolean; embeddings?: StoredEmbeddingRecord[] }>({
+            op: 'sem_list_embeddings',
+            include_vectors: true,
+          });
+          checks = await runStage4DVerificationChecks(stats, embRes.data?.embeddings || []);
+        } else if (sub.id === '4E') {
+          const [simRes, embRes] = await Promise.all([
+            deps.callBridge<{ ok?: boolean; pairs?: HybridPairRecord[] }>({ op: 'sim_list_pairs', limit: 60 }),
+            deps.callBridge<{ ok?: boolean; embeddings?: StoredEmbeddingRecord[] }>({ op: 'sem_list_embeddings', include_vectors: false }),
+          ]);
+          checks = runStage4EVerificationChecks(stats, simRes.data?.pairs || [], embRes.data?.embeddings || []);
+        } else if (sub.id === '4F') {
+          const kgRes = await deps.callBridge<{ ok?: boolean; snapshot?: KnowledgeGraphSnapshotData | null }>({
+            op: 'kg_get_latest',
+            snapshot_key: 'latest',
+          });
+          checks = runStage4FVerificationChecks(stats, kgRes.data?.snapshot || null);
+        } else if (sub.id === '4G') {
+          const discRes = await deps.callBridge<{ ok?: boolean; candidates?: DiscoveredCandidateRecord[] }>({
+            op: 'disc_list_candidates',
+          });
+          checks = runStage4GVerificationChecks(stats, discRes.data?.candidates || [], allRels);
+        } else {
+          const [kgRes, embRes] = await Promise.all([
+            deps.callBridge<{ ok?: boolean; snapshot?: KnowledgeGraphSnapshotData | null }>({ op: 'kg_get_latest', snapshot_key: 'latest' }),
+            deps.callBridge<{ ok?: boolean; embeddings?: StoredEmbeddingRecord[] }>({ op: 'sem_list_embeddings', include_vectors: true }),
+          ]);
+          checks = runStage4HVerificationChecks(stats, kgRes.data?.snapshot || null, allRels, embRes.data?.embeddings || []);
+        }
+        record = resultFromChecks(sub, checks);
         break;
       }
 

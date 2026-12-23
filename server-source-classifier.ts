@@ -74,7 +74,7 @@ const TRACKING_PARAMS = new Set([
   'feature',
 ]);
 
-const DOC_EXTS = new Set(['.pdf', '.doc', '.docx', '.txt', '.md', '.markdown', '.csv', '.json', '.rtf', '.epub']);
+const DOC_EXTS = new Set(['.pdf', '.doc', '.docx', '.xlsx', '.pptx', '.txt', '.md', '.markdown', '.csv', '.tsv', '.json', '.rtf', '.epub']);
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.avif']);
 const AUDIO_EXTS = new Set(['.mp3', '.wav', '.m4a', '.ogg', '.flac', '.aac']);
 const VIDEO_EXTS = new Set(['.mp4', '.mov', '.webm', '.mkv']);
@@ -390,7 +390,7 @@ export function classifyUrlInput(rawInput: unknown): ClassifyUrlResult {
           uncertainty_note: null,
           support_status: 'supported',
           is_supported: true,
-          capabilities: caps({ supports_metadata: true, supports_web_extract: true }),
+          capabilities: caps({ supports_metadata: true, supports_media: true, supports_web_extract: true, supports_ocr: true }),
           source_meta: { kind: 'post', post_id: postId, original_host: rawHost },
           tracking_params_removed: removed,
         },
@@ -416,7 +416,7 @@ export function classifyUrlInput(rawInput: unknown): ClassifyUrlResult {
           uncertainty_note: null,
           support_status: 'supported',
           is_supported: true,
-          capabilities: caps({ supports_metadata: true, supports_web_extract: true }),
+          capabilities: caps({ supports_metadata: true, supports_media: true, supports_web_extract: true, supports_ocr: true }),
           source_meta: { kind: 'post', subreddit, post_id: postId, slug: rPostMatch[3] || null },
           tracking_params_removed: removed,
         },
@@ -440,7 +440,7 @@ export function classifyUrlInput(rawInput: unknown): ClassifyUrlResult {
           uncertainty_note: null,
           support_status: 'supported',
           is_supported: true,
-          capabilities: caps({ supports_metadata: true, supports_web_extract: true }),
+          capabilities: caps({ supports_metadata: true, supports_media: true, supports_web_extract: true, supports_ocr: true }),
           source_meta: { kind: 'post', post_id: postId },
           tracking_params_removed: removed,
         },
@@ -536,7 +536,7 @@ export function classifyUrlInput(rawInput: unknown): ClassifyUrlResult {
           uncertainty_note: null,
           support_status: 'supported',
           is_supported: true,
-          capabilities: caps({ supports_metadata: true, supports_web_extract: true }),
+          capabilities: caps({ supports_metadata: true, supports_media: true, supports_web_extract: true, supports_ocr: true, supports_transcription: true }),
           source_meta: { kind: 'post', handle, post_id: postId, original_host: rawHost },
           tracking_params_removed: removed,
         },
@@ -560,7 +560,7 @@ export function classifyUrlInput(rawInput: unknown): ClassifyUrlResult {
           uncertainty_note: null,
           support_status: 'supported',
           is_supported: true,
-          capabilities: caps({ supports_metadata: true, supports_web_extract: true }),
+          capabilities: caps({ supports_metadata: true, supports_media: true, supports_web_extract: true, supports_ocr: true, supports_transcription: true }),
           source_meta: { kind: 'post', post_id: postId, original_host: rawHost },
           tracking_params_removed: removed,
         },
@@ -916,6 +916,512 @@ export function classifyUrlInput(rawInput: unknown): ClassifyUrlResult {
         is_supported: true,
         capabilities: caps({ supports_metadata: true, supports_web_extract: true }),
         source_meta: { kind: isArticle ? 'article' : 'homepage', host: hostNorm },
+        tracking_params_removed: removed,
+      },
+    };
+  }
+
+  // 8b. Extended Video, Audio, Gallery, Social & Commerce Platforms (Universal Media 25-platform router)
+  // Facebook
+  if (matchesDomain(rawHost, 'facebook.com') || matchesDomain(rawHost, 'fb.watch') || matchesDomain(rawHost, 'fb.com')) {
+    const isVideo = rawHost === 'fb.watch' || /^\/(watch|reel|videos|video\.php)\b/i.test(pathLower) || parsed.searchParams.has('v');
+    const norm = formatNormalizedUrl('https:', rawHost === 'fb.watch' ? 'fb.watch' : 'www.facebook.com', parsed.pathname, clean);
+    return {
+      ok: true,
+      result: {
+        canonical_key: `url:${norm}`,
+        original_input: trimmed,
+        platform: 'facebook',
+        source_type: isVideo ? 'video' : 'social_post',
+        normalized_url: norm,
+        canonical_url_hint: norm,
+        classification_method: isVideo ? 'rule:facebook_video' : 'rule:facebook_post',
+        confidence: 0.92,
+        uncertainty_note: null,
+        support_status: 'supported',
+        is_supported: true,
+        capabilities: caps({ supports_metadata: true, supports_media: true, supports_web_extract: true, supports_ocr: true, supports_transcription: isVideo }),
+        source_meta: { kind: isVideo ? 'video' : 'post', original_host: rawHost },
+        tracking_params_removed: removed,
+      },
+    };
+  }
+
+  // Threads
+  if (matchesDomain(rawHost, 'threads.net') || matchesDomain(rawHost, 'threads.com')) {
+    const postMatch = parsed.pathname.match(/^\/@([A-Za-z0-9_.]+)\/post\/([A-Za-z0-9_-]+)/i);
+    const profMatch = parsed.pathname.match(/^\/@([A-Za-z0-9_.]+)\/?$/i);
+    const norm = formatNormalizedUrl('https:', 'www.threads.com', parsed.pathname, clean);
+    return {
+      ok: true,
+      result: {
+        canonical_key: postMatch ? `threads:post:${postMatch[2]}` : `url:${norm}`,
+        original_input: trimmed,
+        platform: 'threads',
+        source_type: profMatch && !postMatch ? 'social_profile' : 'social_post',
+        normalized_url: norm,
+        canonical_url_hint: norm,
+        classification_method: postMatch ? 'rule:threads_post' : profMatch ? 'rule:threads_profile' : 'rule:threads_other',
+        confidence: postMatch ? 0.96 : 0.88,
+        uncertainty_note: null,
+        support_status: 'supported',
+        is_supported: true,
+        capabilities: caps({ supports_metadata: true, supports_media: true, supports_web_extract: true, supports_ocr: true }),
+        source_meta: { kind: postMatch ? 'post' : profMatch ? 'profile' : 'other', handle: postMatch?.[1] || profMatch?.[1] || null, post_id: postMatch?.[2] || null },
+        tracking_params_removed: removed,
+      },
+    };
+  }
+
+  // TikTok
+  if (matchesDomain(rawHost, 'tiktok.com') || matchesDomain(rawHost, 'vm.tiktok.com') || matchesDomain(rawHost, 'vt.tiktok.com')) {
+    const isPhoto = /\/photo\//i.test(pathLower);
+    const isVideo = /\/video\//i.test(pathLower) || rawHost === 'vm.tiktok.com' || rawHost === 'vt.tiktok.com';
+    const isProfile = !isPhoto && !isVideo && /^\/@[A-Za-z0-9_.]+\/?$/i.test(parsed.pathname);
+    const vidMatch = parsed.pathname.match(/\/(?:video|photo)\/(\d+)/i);
+    const norm = formatNormalizedUrl('https:', rawHost.includes('vm.') || rawHost.includes('vt.') ? rawHost : 'www.tiktok.com', parsed.pathname, clean);
+    return {
+      ok: true,
+      result: {
+        canonical_key: vidMatch ? `tiktok:${isPhoto ? 'photo' : 'video'}:${vidMatch[1]}` : `url:${norm}`,
+        original_input: trimmed,
+        platform: 'tiktok',
+        source_type: isProfile ? 'social_profile' : isPhoto ? 'social_post' : 'video',
+        normalized_url: norm,
+        canonical_url_hint: norm,
+        classification_method: isPhoto ? 'rule:tiktok_photo' : isProfile ? 'rule:tiktok_profile' : 'rule:tiktok_video',
+        confidence: 0.96,
+        uncertainty_note: null,
+        support_status: 'supported',
+        is_supported: true,
+        capabilities: caps({ supports_metadata: true, supports_media: true, supports_web_extract: true, supports_ocr: true, supports_transcription: !isPhoto && !isProfile }),
+        source_meta: { kind: isPhoto ? 'photo_carousel' : isProfile ? 'profile' : 'video', item_id: vidMatch?.[1] || null },
+        tracking_params_removed: removed,
+      },
+    };
+  }
+
+  // Pinterest
+  if (/^(?:[a-z0-9-]+\.)?pinterest\.[a-z.]{2,}$/i.test(rawHost) || rawHost === 'pin.it') {
+    const pinMatch = parsed.pathname.match(/^\/pin\/([A-Za-z0-9_-]+)/i);
+    const norm = formatNormalizedUrl('https:', rawHost === 'pin.it' ? 'pin.it' : 'www.pinterest.com', parsed.pathname, clean);
+    return {
+      ok: true,
+      result: {
+        canonical_key: pinMatch ? `pinterest:pin:${pinMatch[1]}` : `url:${norm}`,
+        original_input: trimmed,
+        platform: 'pinterest',
+        source_type: 'social_post',
+        normalized_url: norm,
+        canonical_url_hint: norm,
+        classification_method: pinMatch ? 'rule:pinterest_pin' : 'rule:pinterest_other',
+        confidence: 0.94,
+        uncertainty_note: null,
+        support_status: 'supported',
+        is_supported: true,
+        capabilities: caps({ supports_metadata: true, supports_media: true, supports_web_extract: true, supports_ocr: true }),
+        source_meta: { kind: pinMatch ? 'pin' : 'board_or_page', pin_id: pinMatch?.[1] || null },
+        tracking_params_removed: removed,
+      },
+    };
+  }
+
+  // Tumblr
+  if (matchesDomain(rawHost, 'tumblr.com')) {
+    const norm = formatNormalizedUrl('https:', rawHost, parsed.pathname, clean);
+    return {
+      ok: true,
+      result: {
+        canonical_key: `url:${norm}`,
+        original_input: trimmed,
+        platform: 'tumblr',
+        source_type: 'social_post',
+        normalized_url: norm,
+        canonical_url_hint: norm,
+        classification_method: 'rule:tumblr',
+        confidence: 0.92,
+        uncertainty_note: null,
+        support_status: 'supported',
+        is_supported: true,
+        capabilities: caps({ supports_metadata: true, supports_media: true, supports_web_extract: true, supports_ocr: true }),
+        source_meta: { kind: 'post', host: rawHost },
+        tracking_params_removed: removed,
+      },
+    };
+  }
+
+  // Flickr
+  if (matchesDomain(rawHost, 'flickr.com') || rawHost === 'flic.kr') {
+    const norm = formatNormalizedUrl('https:', rawHost === 'flic.kr' ? 'flic.kr' : 'www.flickr.com', parsed.pathname, clean);
+    return {
+      ok: true,
+      result: {
+        canonical_key: `url:${norm}`,
+        original_input: trimmed,
+        platform: 'flickr',
+        source_type: 'image',
+        normalized_url: norm,
+        canonical_url_hint: norm,
+        classification_method: 'rule:flickr',
+        confidence: 0.94,
+        uncertainty_note: null,
+        support_status: 'supported',
+        is_supported: true,
+        capabilities: caps({ supports_metadata: true, supports_media: true, supports_web_extract: true, supports_ocr: true }),
+        source_meta: { kind: 'photo_or_album', host: rawHost },
+        tracking_params_removed: removed,
+      },
+    };
+  }
+
+  // DeviantArt
+  if (matchesDomain(rawHost, 'deviantart.com') || rawHost === 'fav.me') {
+    const norm = formatNormalizedUrl('https:', rawHost === 'fav.me' ? 'fav.me' : 'www.deviantart.com', parsed.pathname, clean);
+    return {
+      ok: true,
+      result: {
+        canonical_key: `url:${norm}`,
+        original_input: trimmed,
+        platform: 'deviantart',
+        source_type: 'image',
+        normalized_url: norm,
+        canonical_url_hint: norm,
+        classification_method: 'rule:deviantart',
+        confidence: 0.93,
+        uncertainty_note: null,
+        support_status: 'supported',
+        is_supported: true,
+        capabilities: caps({ supports_metadata: true, supports_media: true, supports_web_extract: true, supports_ocr: true }),
+        source_meta: { kind: 'artwork', host: rawHost },
+        tracking_params_removed: removed,
+      },
+    };
+  }
+
+  // Pixiv
+  if (matchesDomain(rawHost, 'pixiv.net')) {
+    const artMatch = parsed.pathname.match(/\/artworks\/(\d+)/i);
+    const norm = formatNormalizedUrl('https:', 'www.pixiv.net', parsed.pathname, clean);
+    return {
+      ok: true,
+      result: {
+        canonical_key: artMatch ? `pixiv:artwork:${artMatch[1]}` : `url:${norm}`,
+        original_input: trimmed,
+        platform: 'pixiv',
+        source_type: 'image',
+        normalized_url: norm,
+        canonical_url_hint: norm,
+        classification_method: artMatch ? 'rule:pixiv_artwork' : 'rule:pixiv',
+        confidence: 0.95,
+        uncertainty_note: null,
+        support_status: 'supported',
+        is_supported: true,
+        capabilities: caps({ supports_metadata: true, supports_media: true, supports_web_extract: true, supports_ocr: true }),
+        source_meta: { kind: artMatch ? 'artwork' : 'page', artwork_id: artMatch?.[1] || null },
+        tracking_params_removed: removed,
+      },
+    };
+  }
+
+  // Imgur
+  if (matchesDomain(rawHost, 'imgur.com')) {
+    const isAlbum = /^\/(a|gallery)\//i.test(pathLower);
+    const norm = formatNormalizedUrl('https:', rawHost === 'i.imgur.com' ? 'i.imgur.com' : 'imgur.com', parsed.pathname, clean);
+    return {
+      ok: true,
+      result: {
+        canonical_key: `url:${norm}`,
+        original_input: trimmed,
+        platform: 'imgur',
+        source_type: isAlbum ? 'social_post' : 'image',
+        normalized_url: norm,
+        canonical_url_hint: norm,
+        classification_method: isAlbum ? 'rule:imgur_gallery' : 'rule:imgur',
+        confidence: 0.95,
+        uncertainty_note: null,
+        support_status: 'supported',
+        is_supported: true,
+        capabilities: caps({ supports_metadata: true, supports_media: true, supports_web_extract: true, supports_ocr: true }),
+        source_meta: { kind: isAlbum ? 'gallery' : 'media', host: rawHost },
+        tracking_params_removed: removed,
+      },
+    };
+  }
+
+  // Vimeo
+  if (matchesDomain(rawHost, 'vimeo.com')) {
+    const vidMatch = parsed.pathname.match(/\/(?:video\/)?(\d+)/);
+    const norm = formatNormalizedUrl('https:', 'vimeo.com', parsed.pathname, clean);
+    return {
+      ok: true,
+      result: {
+        canonical_key: vidMatch ? `vimeo:video:${vidMatch[1]}` : `url:${norm}`,
+        original_input: trimmed,
+        platform: 'vimeo',
+        source_type: 'video',
+        normalized_url: norm,
+        canonical_url_hint: norm,
+        classification_method: 'rule:vimeo',
+        confidence: 0.97,
+        uncertainty_note: null,
+        support_status: 'supported',
+        is_supported: true,
+        capabilities: caps({ supports_metadata: true, supports_media: true, supports_ocr: true, supports_transcription: true }),
+        source_meta: { kind: 'video', video_id: vidMatch?.[1] || null },
+        tracking_params_removed: removed,
+      },
+    };
+  }
+
+  // Dailymotion
+  if (matchesDomain(rawHost, 'dailymotion.com') || rawHost === 'dai.ly') {
+    const vidMatch = parsed.pathname.match(/\/video\/([A-Za-z0-9]+)/i) || (rawHost === 'dai.ly' && segments[0] ? [parsed.pathname, segments[0]] : null);
+    const norm = formatNormalizedUrl('https:', rawHost === 'dai.ly' ? 'dai.ly' : 'www.dailymotion.com', parsed.pathname, clean);
+    return {
+      ok: true,
+      result: {
+        canonical_key: vidMatch ? `dailymotion:video:${vidMatch[1]}` : `url:${norm}`,
+        original_input: trimmed,
+        platform: 'dailymotion',
+        source_type: 'video',
+        normalized_url: norm,
+        canonical_url_hint: norm,
+        classification_method: 'rule:dailymotion',
+        confidence: 0.96,
+        uncertainty_note: null,
+        support_status: 'supported',
+        is_supported: true,
+        capabilities: caps({ supports_metadata: true, supports_media: true, supports_ocr: true, supports_transcription: true }),
+        source_meta: { kind: 'video', video_id: vidMatch?.[1] || null },
+        tracking_params_removed: removed,
+      },
+    };
+  }
+
+  // Twitch
+  if (matchesDomain(rawHost, 'twitch.tv')) {
+    const norm = formatNormalizedUrl('https:', rawHost === 'clips.twitch.tv' ? 'clips.twitch.tv' : 'www.twitch.tv', parsed.pathname, clean);
+    return {
+      ok: true,
+      result: {
+        canonical_key: `url:${norm}`,
+        original_input: trimmed,
+        platform: 'twitch',
+        source_type: 'video',
+        normalized_url: norm,
+        canonical_url_hint: norm,
+        classification_method: 'rule:twitch',
+        confidence: 0.94,
+        uncertainty_note: null,
+        support_status: 'supported',
+        is_supported: true,
+        capabilities: caps({ supports_metadata: true, supports_media: true, supports_ocr: true, supports_transcription: true }),
+        source_meta: { kind: rawHost === 'clips.twitch.tv' || pathLower.includes('/clip/') ? 'clip' : 'video', host: rawHost },
+        tracking_params_removed: removed,
+      },
+    };
+  }
+
+  // SoundCloud
+  if (matchesDomain(rawHost, 'soundcloud.com')) {
+    const norm = formatNormalizedUrl('https:', rawHost.startsWith('on.') ? rawHost : 'soundcloud.com', parsed.pathname, clean);
+    return {
+      ok: true,
+      result: {
+        canonical_key: `url:${norm}`,
+        original_input: trimmed,
+        platform: 'soundcloud',
+        source_type: 'audio',
+        normalized_url: norm,
+        canonical_url_hint: norm,
+        classification_method: 'rule:soundcloud',
+        confidence: 0.96,
+        uncertainty_note: null,
+        support_status: 'supported',
+        is_supported: true,
+        capabilities: caps({ supports_metadata: true, supports_media: true, supports_transcription: true }),
+        source_meta: { kind: 'audio', host: rawHost },
+        tracking_params_removed: removed,
+      },
+    };
+  }
+
+  // Bilibili
+  if (matchesDomain(rawHost, 'bilibili.com') || rawHost === 'b23.tv') {
+    const bvMatch = parsed.pathname.match(/\/video\/(BV[A-Za-z0-9]+|av\d+)/i);
+    const norm = formatNormalizedUrl('https:', rawHost === 'b23.tv' ? 'b23.tv' : 'www.bilibili.com', parsed.pathname, clean);
+    return {
+      ok: true,
+      result: {
+        canonical_key: bvMatch ? `bilibili:video:${bvMatch[1]}` : `url:${norm}`,
+        original_input: trimmed,
+        platform: 'bilibili',
+        source_type: 'video',
+        normalized_url: norm,
+        canonical_url_hint: norm,
+        classification_method: 'rule:bilibili',
+        confidence: 0.96,
+        uncertainty_note: null,
+        support_status: 'supported',
+        is_supported: true,
+        capabilities: caps({ supports_metadata: true, supports_media: true, supports_web_extract: true, supports_ocr: true, supports_transcription: true }),
+        source_meta: { kind: 'video', bvid: bvMatch?.[1] || null },
+        tracking_params_removed: removed,
+      },
+    };
+  }
+
+  // Rumble
+  if (matchesDomain(rawHost, 'rumble.com')) {
+    const norm = formatNormalizedUrl('https:', 'rumble.com', parsed.pathname, clean);
+    return {
+      ok: true,
+      result: {
+        canonical_key: `url:${norm}`,
+        original_input: trimmed,
+        platform: 'rumble',
+        source_type: 'video',
+        normalized_url: norm,
+        canonical_url_hint: norm,
+        classification_method: 'rule:rumble',
+        confidence: 0.95,
+        uncertainty_note: null,
+        support_status: 'supported',
+        is_supported: true,
+        capabilities: caps({ supports_metadata: true, supports_media: true, supports_ocr: true, supports_transcription: true }),
+        source_meta: { kind: 'video', host: rawHost },
+        tracking_params_removed: removed,
+      },
+    };
+  }
+
+  // PeerTube (known public instances + canonical PeerTube watch paths)
+  if (
+    matchesDomain(rawHost, 'framatube.org') ||
+    matchesDomain(rawHost, 'tilvids.com') ||
+    matchesDomain(rawHost, 'peertube.tv') ||
+    matchesDomain(rawHost, 'peertube.social') ||
+    /^peertube\./i.test(rawHost) ||
+    /^\/(?:w|videos\/watch)\/[A-Za-z0-9_-]{8,}/.test(parsed.pathname)
+  ) {
+    const norm = formatNormalizedUrl('https:', rawHost, parsed.pathname, clean);
+    return {
+      ok: true,
+      result: {
+        canonical_key: `peertube:video:${rawHost}:${segments[segments.length - 1] || 'watch'}`,
+        original_input: trimmed,
+        platform: 'peertube',
+        source_type: 'video',
+        normalized_url: norm,
+        canonical_url_hint: norm,
+        classification_method: 'rule:peertube',
+        confidence: 0.93,
+        uncertainty_note: null,
+        support_status: 'supported',
+        is_supported: true,
+        capabilities: caps({ supports_metadata: true, supports_media: true, supports_ocr: true, supports_transcription: true }),
+        source_meta: { kind: 'video', instance: rawHost },
+        tracking_params_removed: removed,
+      },
+    };
+  }
+
+  // Bluesky
+  if (matchesDomain(rawHost, 'bsky.app')) {
+    const postMatch = parsed.pathname.match(/^\/profile\/([^/]+)\/post\/([A-Za-z0-9]+)/i);
+    const profMatch = parsed.pathname.match(/^\/profile\/([^/]+)\/?$/i);
+    const norm = formatNormalizedUrl('https:', 'bsky.app', parsed.pathname, clean);
+    return {
+      ok: true,
+      result: {
+        canonical_key: postMatch ? `bluesky:post:${postMatch[1].toLowerCase()}:${postMatch[2]}` : `url:${norm}`,
+        original_input: trimmed,
+        platform: 'bluesky',
+        source_type: profMatch && !postMatch ? 'social_profile' : 'social_post',
+        normalized_url: norm,
+        canonical_url_hint: norm,
+        classification_method: postMatch ? 'rule:bluesky_post' : 'rule:bluesky',
+        confidence: 0.97,
+        uncertainty_note: null,
+        support_status: 'supported',
+        is_supported: true,
+        capabilities: caps({ supports_metadata: true, supports_media: true, supports_web_extract: true, supports_ocr: true }),
+        source_meta: { kind: postMatch ? 'post' : 'profile', handle: postMatch?.[1] || profMatch?.[1] || null, post_id: postMatch?.[2] || null },
+        tracking_params_removed: removed,
+      },
+    };
+  }
+
+  // LinkedIn
+  if (matchesDomain(rawHost, 'linkedin.com') || rawHost === 'lnkd.in') {
+    const isArticle = /^\/pulse\//i.test(pathLower);
+    const isProfile = /^\/(?:in|company|school)\//i.test(pathLower);
+    const norm = formatNormalizedUrl('https:', rawHost === 'lnkd.in' ? 'lnkd.in' : 'www.linkedin.com', parsed.pathname, clean);
+    return {
+      ok: true,
+      result: {
+        canonical_key: `url:${norm}`,
+        original_input: trimmed,
+        platform: 'linkedin',
+        source_type: isArticle ? 'article' : isProfile ? 'social_profile' : 'social_post',
+        normalized_url: norm,
+        canonical_url_hint: norm,
+        classification_method: isArticle ? 'rule:linkedin_article' : isProfile ? 'rule:linkedin_profile' : 'rule:linkedin_post',
+        confidence: 0.93,
+        uncertainty_note: 'LinkedIn often restricts unauthenticated access.',
+        support_status: 'limited',
+        is_supported: true,
+        capabilities: caps({ supports_metadata: true, supports_media: true, supports_web_extract: true }),
+        source_meta: { kind: isArticle ? 'article' : isProfile ? 'profile' : 'post', host: rawHost },
+        tracking_params_removed: removed,
+      },
+    };
+  }
+
+  // Amazon
+  if (/^(?:www\.)?amazon\.(?:com|co\.uk|de|in|ca|co\.jp|fr|es|it|com\.au)$/i.test(rawHost) || rawHost === 'amzn.to') {
+    const asinMatch = parsed.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})\b/i);
+    const norm = formatNormalizedUrl('https:', rawHost === 'amzn.to' ? 'amzn.to' : `www.${stripWwwPrefix(rawHost)}`, parsed.pathname, clean);
+    return {
+      ok: true,
+      result: {
+        canonical_key: asinMatch ? `amazon:product:${asinMatch[1].toUpperCase()}` : `url:${norm}`,
+        original_input: trimmed,
+        platform: 'amazon',
+        source_type: 'website',
+        normalized_url: norm,
+        canonical_url_hint: asinMatch ? `https://www.${stripWwwPrefix(rawHost)}/dp/${asinMatch[1].toUpperCase()}` : norm,
+        classification_method: asinMatch ? 'rule:amazon_product' : 'rule:amazon',
+        confidence: 0.95,
+        uncertainty_note: null,
+        support_status: 'supported',
+        is_supported: true,
+        capabilities: caps({ supports_metadata: true, supports_media: true, supports_web_extract: true }),
+        source_meta: { kind: asinMatch ? 'product' : 'page', asin: asinMatch?.[1]?.toUpperCase() || null },
+        tracking_params_removed: removed,
+      },
+    };
+  }
+
+  // Awwwards
+  if (matchesDomain(rawHost, 'awwwards.com')) {
+    const norm = formatNormalizedUrl('https:', 'www.awwwards.com', parsed.pathname, clean);
+    return {
+      ok: true,
+      result: {
+        canonical_key: `url:${norm}`,
+        original_input: trimmed,
+        platform: 'awwwards',
+        source_type: 'website',
+        normalized_url: norm,
+        canonical_url_hint: norm,
+        classification_method: 'rule:awwwards',
+        confidence: 0.95,
+        uncertainty_note: null,
+        support_status: 'supported',
+        is_supported: true,
+        capabilities: caps({ supports_metadata: true, supports_media: true, supports_web_extract: true }),
+        source_meta: { kind: 'showcase', host: rawHost },
         tracking_params_removed: removed,
       },
     };

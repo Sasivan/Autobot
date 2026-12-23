@@ -124,6 +124,8 @@ export interface MediaLabDiagnostics {
   ffmpeg: { available: boolean; path: string | null; version: string | null };
   ffprobe: { available: boolean; path: string | null; version: string | null };
   yt_dlp: { available: boolean; path: string | null; version: string | null };
+  gallery_dl: { available: boolean; path: string | null; version: string | null };
+  playwright: { available: boolean; chromium_path: string | null };
   whisper: { model: string; cached: boolean; cache_dir: string; engine: string };
   media_lab_dir_writable: boolean;
   checked_at: number;
@@ -152,7 +154,11 @@ const CONTENT_TYPE_TO_EXT: Record<string, string> = {
   'audio/flac': '.flac',
 };
 
-const YTDLP_PLATFORMS = new Set(['youtube', 'instagram', 'x', 'reddit', 'tiktok', 'vimeo']);
+const YTDLP_PLATFORMS = new Set([
+  'youtube', 'instagram', 'facebook', 'reddit', 'x', 'threads', 'tiktok',
+  'tumblr', 'imgur', 'vimeo', 'dailymotion', 'twitch', 'soundcloud',
+  'bilibili', 'rumble', 'peertube', 'bluesky',
+]);
 
 export function resolveConfinedMediaLabPath(baseDir: string, filename: string): string | null {
   if (!filename || filename.includes('\0') || filename.includes('/') || filename.includes('\\')) {
@@ -187,6 +193,21 @@ export function resolveYtDlpBinary(): string | null {
   return null;
 }
 
+export function resolveYtDlpInvocation(): { command: string; prefixArgs: string[]; binaryPath: string } {
+  const localBin = path.join(ROOT, 'bin', process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp');
+  if (isExecutableFile(localBin)) {
+    return { command: localBin, prefixArgs: [], binaryPath: localBin };
+  }
+  try {
+    if (fs.statSync(localBin).isFile()) {
+      return { command: 'python3', prefixArgs: [localBin], binaryPath: localBin };
+    }
+  } catch {
+    // fallback to system PATH
+  }
+  return { command: 'yt-dlp', prefixArgs: [], binaryPath: 'yt-dlp' };
+}
+
 async function probeBinaryVersion(bin: string, args: string[]): Promise<{ available: boolean; path: string | null; version: string | null }> {
   try {
     const { stdout, stderr } = await execFileAsync(bin, args, { timeout: 6000, maxBuffer: 64 * 1024 });
@@ -208,14 +229,40 @@ export async function getMediaLabDiagnostics(mediaLabDir: string, force = false)
     return diagCache.data;
   }
 
-  const localYtDlp = resolveYtDlpBinary();
-  const [ffmpeg, ffprobe, ytDlp] = await Promise.all([
+  const ytInv = resolveYtDlpInvocation();
+  const [ffmpeg, ffprobe, ytDlp, galleryDl] = await Promise.all([
     probeBinaryVersion('ffmpeg', ['-version']),
     probeBinaryVersion('ffprobe', ['-version']),
-    localYtDlp
-      ? probeBinaryVersion(localYtDlp, ['--version'])
-      : probeBinaryVersion('yt-dlp', ['--version']),
+    probeBinaryVersion(ytInv.command, [...ytInv.prefixArgs, '--version']),
+    probeBinaryVersion('gallery-dl', ['--version']),
   ]);
+
+  let chromiumPath: string | null = null;
+  const pwCandidates = [
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?.trim() || '',
+    '/ms-playwright/chromium_headless_shell-1247/chrome-headless-shell-linux64/chrome-headless-shell',
+  ].filter(Boolean);
+  for (const c of pwCandidates) {
+    if (isExecutableFile(c)) {
+      chromiumPath = c;
+      break;
+    }
+  }
+  if (!chromiumPath && fs.existsSync('/ms-playwright')) {
+    try {
+      for (const dir of fs.readdirSync('/ms-playwright')) {
+        if (dir.startsWith('chromium')) {
+          const p1 = path.join('/ms-playwright', dir, 'chrome-headless-shell-linux64', 'chrome-headless-shell');
+          if (isExecutableFile(p1)) {
+            chromiumPath = p1;
+            break;
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
 
   let writable = false;
   try {
@@ -234,6 +281,11 @@ export async function getMediaLabDiagnostics(mediaLabDir: string, force = false)
     ffmpeg,
     ffprobe,
     yt_dlp: ytDlp,
+    gallery_dl: galleryDl,
+    playwright: {
+      available: Boolean(chromiumPath),
+      chromium_path: chromiumPath,
+    },
     whisper: {
       model: ASR_MODEL,
       cached: whisperCached,
@@ -495,7 +547,7 @@ async function downloadViaYtDlp(
   mediaLabDir: string,
   sourceId: number
 ): Promise<{ ok: true; filePath: string; relPath: string; sizeBytes: number; method: string } | { ok: false; status: 'unavailable' | 'failed'; reason: string }> {
-  const bin = resolveYtDlpBinary() || 'yt-dlp';
+  const ytInv = resolveYtDlpInvocation();
   const check = await validatePublicTargetUrl(rawUrl);
   if (!check.ok) {
     return { ok: false, status: 'failed', reason: check.reason };
@@ -516,6 +568,7 @@ async function downloadViaYtDlp(
 
   const outTemplate = path.join(mediaLabDir, `${prefix}.%(ext)s`);
   const args = [
+    ...ytInv.prefixArgs,
     '--no-playlist',
     '--no-warnings',
     '--no-progress',
@@ -529,7 +582,7 @@ async function downloadViaYtDlp(
   ];
 
   try {
-    await execFileAsync(bin, args, { timeout: YTDLP_TIMEOUT_MS, maxBuffer: 1024 * 1024 });
+    await execFileAsync(ytInv.command, args, { timeout: YTDLP_TIMEOUT_MS, maxBuffer: 1024 * 1024 });
   } catch (err: any) {
     const stderr = typeof err?.stderr === 'string' ? err.stderr : '';
     const msg = summarizeYtDlpError(stderr, err?.message || 'yt-dlp execution failed.');

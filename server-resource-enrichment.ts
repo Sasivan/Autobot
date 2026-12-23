@@ -347,6 +347,7 @@ export function extractHtmlMetadata(html: string, baseUrl: string): {
   const officialTitle =
     cleanText(metaByKey.get('og:title'), 240) ||
     cleanText(metaByKey.get('twitter:title'), 240) ||
+    cleanText(metaByKey.get('title'), 240) ||
     titleTag;
 
   const siteName = cleanText(metaByKey.get('og:site_name'), 120);
@@ -398,9 +399,163 @@ async function readBodyCapped(resp: Response, maxBytes: number): Promise<string>
   return new TextDecoder('utf-8', { fatal: false }).decode(Buffer.concat(chunks));
 }
 
+export interface JsonLdStructuredMeta {
+  type: string | null;
+  title: string | null;
+  description: string | null;
+  author: string | null;
+  brand: string | null;
+  image: string | null;
+  published_at: string | null;
+  price: string | null;
+  currency: string | null;
+  source_key: string | null;
+}
+
+export function extractJsonLdStructuredData(html: string, baseUrl: string): JsonLdStructuredMeta {
+  const empty: JsonLdStructuredMeta = {
+    type: null,
+    title: null,
+    description: null,
+    author: null,
+    brand: null,
+    image: null,
+    published_at: null,
+    price: null,
+    currency: null,
+    source_key: null,
+  };
+  const re = /<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let m: RegExpExecArray | null;
+
+  const readImage = (val: unknown): string | null => {
+    if (typeof val === 'string') return sanitizeAndNormalizeUrl(val, baseUrl);
+    if (Array.isArray(val) && val.length > 0) return readImage(val[0]);
+    if (val && typeof val === 'object' && typeof (val as any).url === 'string') {
+      return sanitizeAndNormalizeUrl((val as any).url, baseUrl);
+    }
+    return null;
+  };
+
+  const inspect = (node: any) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const child of node) inspect(child);
+      return;
+    }
+    const rawType = Array.isArray(node['@type']) ? node['@type'][0] : node['@type'];
+    const nodeType = typeof rawType === 'string' ? rawType : null;
+    if (!empty.type && nodeType && /^(Product|Article|NewsArticle|BlogPosting|SocialMediaPosting|WebPage|VideoObject|CreativeWork|TechArticle)$/i.test(nodeType)) {
+      empty.type = nodeType;
+    }
+    if (!empty.title) {
+      const t = typeof node.headline === 'string' ? node.headline : typeof node.name === 'string' ? node.name : null;
+      if (t) {
+        empty.title = cleanText(t, 240);
+        empty.source_key = node.headline ? `json_ld:${nodeType || 'obj'}.headline` : `json_ld:${nodeType || 'obj'}.name`;
+      }
+    }
+    if (!empty.description && typeof node.description === 'string') {
+      empty.description = cleanText(node.description, 500);
+    }
+    if (!empty.published_at && typeof node.datePublished === 'string') {
+      empty.published_at = node.datePublished.trim().slice(0, 64);
+    }
+    if (!empty.author && node.author) {
+      if (typeof node.author === 'string') empty.author = cleanText(node.author, 120);
+      else if (typeof node.author.name === 'string') empty.author = cleanText(node.author.name, 120);
+      else if (Array.isArray(node.author) && node.author[0]?.name) empty.author = cleanText(String(node.author[0].name), 120);
+    }
+    if (!empty.brand && node.brand) {
+      if (typeof node.brand === 'string') empty.brand = cleanText(node.brand, 120);
+      else if (typeof node.brand.name === 'string') empty.brand = cleanText(node.brand.name, 120);
+    }
+    if (!empty.image && node.image) {
+      empty.image = readImage(node.image);
+    }
+    if (!empty.price && node.offers) {
+      const offer = Array.isArray(node.offers) ? node.offers[0] : node.offers;
+      if (offer && typeof offer === 'object') {
+        if (offer.price != null && String(offer.price).trim()) empty.price = String(offer.price).trim().slice(0, 32);
+        else if (offer.lowPrice != null && String(offer.lowPrice).trim()) empty.price = String(offer.lowPrice).trim().slice(0, 32);
+        if (typeof offer.priceCurrency === 'string') empty.currency = offer.priceCurrency.trim().slice(0, 12);
+      }
+    }
+    if (node['@graph']) inspect(node['@graph']);
+  };
+
+  while ((m = re.exec(html)) !== null) {
+    try {
+      inspect(JSON.parse(m[1]));
+    } catch {
+      // ignore malformed JSON-LD blocks
+    }
+  }
+  return empty;
+}
+
+export function detectBotChallengeOrLoginWall(
+  html: string,
+  urlStr: string
+): { blocked: boolean; reason: string | null } {
+  const sample = html.slice(0, 16000);
+  const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(sample);
+  const title = (titleMatch ? titleMatch[1] : '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const low = sample.toLowerCase();
+  const dom = extractDomain(urlStr) || '';
+
+  // Amazon Robot Check / CAPTCHA
+  if (
+    (dom.includes('amazon.') && (
+      low.includes('enter the characters you see below') ||
+      low.includes("sorry, we just need to make sure you're not a robot") ||
+      low.includes('/errors/validatecaptcha') ||
+      title === 'robot check'
+    ))
+  ) {
+    return { blocked: true, reason: 'Amazon returned a robot-check / CAPTCHA page (automated access is restricted; use manual import).' };
+  }
+
+  // Cloudflare / DDoS-Guard JS challenge pages
+  if (
+    (title === 'just a moment...' || title.includes('attention required! | cloudflare')) &&
+    (low.includes('cf-browser-verification') || low.includes('challenge-platform') || low.includes('cf-chl-'))
+  ) {
+    return { blocked: true, reason: 'Site returned a bot-protection challenge page (automated access is restricted; use manual import).' };
+  }
+
+  // Generic CAPTCHA interstitial without meaningful article content
+  if (
+    html.length < 30000 &&
+    (title.includes('access denied') || title.includes('security check') || title.includes('verify you are human')) &&
+    (low.includes('captcha') || low.includes('recaptcha') || low.includes('hcaptcha') || low.includes('turnstile'))
+  ) {
+    return { blocked: true, reason: 'Site returned an access/security verification page (automated access is restricted; use manual import).' };
+  }
+
+  return { blocked: false, reason: null };
+}
+
+function buildCombinedSignal(timeoutMs: number, externalSignal?: AbortSignal): AbortSignal {
+  const timeoutSig = AbortSignal.timeout(timeoutMs);
+  if (!externalSignal) return timeoutSig;
+  if (typeof AbortSignal.any === 'function') {
+    return AbortSignal.any([timeoutSig, externalSignal]);
+  }
+  const ac = new AbortController();
+  const onAbort = () => ac.abort(externalSignal.reason || new Error('Operation cancelled.'));
+  const onTimeout = () => ac.abort(timeoutSig.reason || Object.assign(new Error('Request timed out.'), { name: 'TimeoutError' }));
+  if (externalSignal.aborted) onAbort();
+  else externalSignal.addEventListener('abort', onAbort, { once: true });
+  timeoutSig.addEventListener('abort', onTimeout, { once: true });
+  return ac.signal;
+}
+
 export async function safeHttpGet(
   startUrl: string,
-  accept: string
+  accept: string,
+  externalSignal?: AbortSignal,
+  maxBytes?: number
 ): Promise<{
   ok: boolean;
   status: number | null;
@@ -411,6 +566,16 @@ export async function safeHttpGet(
 }> {
   let currentUrl = startUrl;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    if (externalSignal?.aborted) {
+      return {
+        ok: false,
+        status: null,
+        finalUrl: currentUrl,
+        contentType: '',
+        body: '',
+        error: 'Request cancelled.',
+      };
+    }
     const check = await validatePublicTargetUrl(currentUrl);
     if (!check.ok) {
       return {
@@ -428,7 +593,7 @@ export async function safeHttpGet(
       resp = await fetch(check.url.toString(), {
         method: 'GET',
         redirect: 'manual',
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        signal: buildCombinedSignal(FETCH_TIMEOUT_MS, externalSignal),
         headers: {
           'User-Agent': USER_AGENT,
           Accept: accept,
@@ -439,9 +604,11 @@ export async function safeHttpGet(
       const name = err instanceof Error ? err.name : '';
       const msg = err instanceof Error ? err.message : String(err);
       const friendly =
-        name === 'TimeoutError' || name === 'AbortError'
-          ? `Request timed out after ${FETCH_TIMEOUT_MS / 1000}s.`
-          : `Request failed: ${msg.slice(0, 140)}`;
+        externalSignal?.aborted
+          ? 'Request cancelled.'
+          : name === 'TimeoutError' || name === 'AbortError'
+            ? `Request timed out after ${FETCH_TIMEOUT_MS / 1000}s.`
+            : `Request failed: ${msg.slice(0, 140)}`;
       return {
         ok: false,
         status: null,
@@ -494,7 +661,8 @@ export async function safeHttpGet(
       };
     }
 
-    const body = await readBodyCapped(resp, MAX_BODY_BYTES);
+    const effectiveCap = maxBytes && Number.isFinite(maxBytes) && maxBytes > 0 ? Math.min(Math.floor(maxBytes), 2_500_000) : MAX_BODY_BYTES;
+    const body = await readBodyCapped(resp, effectiveCap);
     return {
       ok: true,
       status: resp.status,
@@ -516,7 +684,8 @@ export async function safeHttpGet(
 }
 
 export async function safeHttpHead(
-  startUrl: string
+  startUrl: string,
+  externalSignal?: AbortSignal
 ): Promise<{
   ok: boolean;
   status: number | null;
@@ -528,6 +697,9 @@ export async function safeHttpHead(
 }> {
   let currentUrl = startUrl;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    if (externalSignal?.aborted) {
+      return { ok: false, status: null, finalUrl: currentUrl, contentType: '', contentLength: null, lastModified: null, error: 'Request cancelled.' };
+    }
     const check = await validatePublicTargetUrl(currentUrl);
     if (!check.ok) {
       return { ok: false, status: null, finalUrl: currentUrl, contentType: '', contentLength: null, lastModified: null, error: check.reason };
@@ -537,12 +709,12 @@ export async function safeHttpHead(
       resp = await fetch(check.url.toString(), {
         method: 'HEAD',
         redirect: 'manual',
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        signal: buildCombinedSignal(FETCH_TIMEOUT_MS, externalSignal),
         headers: { 'User-Agent': USER_AGENT },
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      return { ok: false, status: null, finalUrl: currentUrl, contentType: '', contentLength: null, lastModified: null, error: `Request failed: ${msg.slice(0, 140)}` };
+      return { ok: false, status: null, finalUrl: currentUrl, contentType: '', contentLength: null, lastModified: null, error: externalSignal?.aborted ? 'Request cancelled.' : `Request failed: ${msg.slice(0, 140)}` };
     }
     if (resp.status >= 300 && resp.status < 400) {
       const loc = resp.headers.get('location');
