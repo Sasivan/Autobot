@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import { resolveConfinedCapturePath } from './server-capture.ts';
 import {
   cleanText,
+  decodeHtmlEntities,
   detectBotChallengeOrLoginWall,
   extractDomain,
   extractHtmlMetadata,
@@ -13,6 +14,22 @@ import {
   safeHttpHead,
   sanitizeAndNormalizeUrl,
 } from './server-resource-enrichment.ts';
+import {
+  deriveRedditAudioUrls,
+  formatCloudFallbackDiagnostics,
+  getConfiguredCloudFallbackProviders,
+  isBlockedOrShellContent,
+  isCloudFallbackConfigured,
+  isRedditShareUrl,
+  runCloudFallbackChain,
+  type CloudFallbackAttempt,
+} from './server-cloud-fallback.ts';
+import {
+  buildMediaManifestFromUrls,
+  extractMediaManifestFromHtml,
+  mergeMediaManifests,
+  type DiscoveredMediaManifest,
+} from './server-media-manifest.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -52,6 +69,7 @@ export interface MetadataPayload {
   last_success_at: number | null;
   last_error: string | null;
   preserved_previous: boolean;
+  mediaManifest?: DiscoveredMediaManifest;
 }
 
 export interface SourceForMetadata {
@@ -146,7 +164,8 @@ function preserveOrFail(
   error: string,
   status: 'failed' | 'unavailable' = 'failed',
   httpStatus: number | null = null,
-  finalUrl: string | null = null
+  finalUrl: string | null = null,
+  extraMeta?: Record<string, unknown>
 ): MetadataPayload {
   const keep = hasUsableMetadata(prev);
   return {
@@ -169,7 +188,7 @@ function preserveOrFail(
     file_size_bytes: keep ? (prev!.file_size_bytes ?? null) : null,
     http_status: httpStatus ?? (keep ? (prev!.http_status ?? null) : null),
     final_url: finalUrl ?? (keep ? (prev!.final_url ?? null) : null),
-    extra: keep ? (prev!.extra ?? {}) : {},
+    extra: { ...(keep ? (prev!.extra ?? {}) : {}), ...(extraMeta || {}) },
     provenance: keep ? (prev!.provenance ?? {}) : {},
     cache_key: cacheKey,
     cache_ttl_seconds: METADATA_CACHE_TTL_S,
@@ -177,7 +196,7 @@ function preserveOrFail(
     extracted_at: keep ? (prev!.extracted_at ?? null) : null,
     last_checked_at: now,
     last_success_at: prev?.last_success_at ?? null,
-    last_error: error.slice(0, 320),
+    last_error: error.slice(0, 950),
     preserved_previous: keep,
   };
 }
@@ -470,16 +489,161 @@ function parseInstagramAuthorFromTitle(title: string | null | undefined, descrip
   return null;
 }
 
+function isCloudFallbackBlockStatus(status: number | null | undefined): boolean {
+  return status === 403 || status === 412 || status === 429 || status === 999;
+}
+
+async function tryCloudFallbackMetadata(
+  url: string,
+  cacheKey: string,
+  now: number,
+  platform: string | undefined,
+  tier1Status: string,
+  tier1Error: string | null
+): Promise<{
+  payload: MetadataPayload | null;
+  diagnostics: string;
+  attempts: CloudFallbackAttempt[];
+  configuredProviders: string[];
+}> {
+  const configuredProviders = getConfiguredCloudFallbackProviders();
+  if (!isCloudFallbackConfigured()) {
+    return {
+      payload: null,
+      diagnostics: formatCloudFallbackDiagnostics([]),
+      attempts: [],
+      configuredProviders,
+    };
+  }
+  try {
+    const fb = await runCloudFallbackChain(url, { platform, tier1Status, tier1Error });
+    const diagnostics = formatCloudFallbackDiagnostics(fb.attempts);
+    if (!fb.ok || !fb.provider) {
+      return { payload: null, diagnostics, attempts: fb.attempts, configuredProviders };
+    }
+    if (
+      !fb.title &&
+      !fb.description &&
+      !fb.author &&
+      fb.imageUrls.length === 0 &&
+      fb.videoUrls.length === 0 &&
+      !(fb.audioUrls && fb.audioUrls.length > 0) &&
+      !fb.text
+    ) {
+      return {
+        payload: null,
+        diagnostics: `${diagnostics} | fallback returned empty metadata`,
+        attempts: fb.attempts,
+        configuredProviders,
+      };
+    }
+    const provider = `cloud_fallback:${fb.provider}`;
+    const payload = emptyPayload(cacheKey, now);
+    payload.provider = provider;
+    payload.title = fb.title || fb.product?.name || null;
+    payload.description = fb.description || fb.product?.description || (fb.text ? cleanText(fb.text, 500) : null);
+    payload.author = fb.author || fb.product?.brand || null;
+    payload.site_name = fb.siteName || extractDomain(fb.canonicalUrl || url);
+    payload.canonical_url = fb.canonicalUrl || url;
+    payload.published_at = fb.publishedAt || null;
+    payload.language = fb.language || null;
+    payload.thumbnail_url = fb.thumbnailUrl || fb.imageUrls[0] || fb.product?.images?.[0] || null;
+    payload.duration_seconds = fb.durationSeconds ?? null;
+    payload.mime_type = 'text/html';
+    payload.http_status = 200;
+    payload.final_url = fb.canonicalUrl || url;
+    const allVideoUrls = [...fb.videoUrls, ...(fb.hlsUrl ? [fb.hlsUrl] : [])].filter(Boolean);
+    const fbManifest = buildMediaManifestFromUrls({
+      baseUrl: fb.canonicalUrl || url,
+      contentType: 'text/html',
+      hasVideoHint: allVideoUrls.length > 0,
+      videoUrls: allVideoUrls,
+      audioUrls: fb.audioUrls || [],
+      imageUrls: [...(fb.product?.images || []), ...fb.imageUrls, ...(payload.thumbnail_url ? [payload.thumbnail_url] : [])],
+    });
+    payload.mediaManifest = fbManifest;
+    payload.extra = {
+      fallback_used: fb.provider,
+      fallback_status: fb.status || 'extracted',
+      fallback_credits_estimated: fb.creditsEstimated,
+      fallback_keys_loaded: configuredProviders,
+      cloud_fallback_attempts: fb.attempts,
+      tier1_status: tier1Status,
+      media_manifest: fbManifest,
+      ...(fb.videoUrls[0] ? { video_url: fb.videoUrls[0], video_urls: allVideoUrls } : {}),
+      ...(fb.hlsUrl ? { hls_url: fb.hlsUrl } : {}),
+      ...(fb.dashUrl ? { dash_url: fb.dashUrl } : {}),
+      ...(fb.audioUrls && fb.audioUrls.length > 0 ? { audio_url: fb.audioUrls[0], audio_urls: fb.audioUrls } : {}),
+      ...(fb.imageUrls.length > 0 ? { images: fb.imageUrls } : {}),
+      ...(payload.thumbnail_url ? { thumbnail_url: payload.thumbnail_url } : {}),
+      ...(payload.duration_seconds != null ? { duration_seconds: payload.duration_seconds } : {}),
+      ...(fb.product ? { schema_type: 'Product', price: fb.product.price, currency: fb.product.currency, brand: fb.product.brand } : {}),
+    };
+    const prov: Record<string, string> = { fallback_used: fb.provider };
+    if (payload.title) prov.title = provider;
+    if (payload.description) prov.description = provider;
+    if (payload.author) prov.author = provider;
+    if (payload.site_name) prov.site_name = provider;
+    if (payload.canonical_url) prov.canonical_url = provider;
+    if (payload.published_at) prov.published_at = provider;
+    if (payload.language) prov.language = provider;
+    if (payload.thumbnail_url) prov.thumbnail_url = provider;
+    payload.provenance = prov;
+    const isPartialFallback = fb.status === 'partial' || fb.provider === 'web_index_fallback';
+    return {
+      payload: finalizeSuccess(
+        payload,
+        now,
+        !isPartialFallback &&
+          Boolean(payload.title && (payload.description || payload.author || payload.thumbnail_url || fbManifest.hasVideo || fbManifest.hasAudio))
+      ),
+      diagnostics,
+      attempts: fb.attempts,
+      configuredProviders,
+    };
+  } catch (err) {
+    const attempts: CloudFallbackAttempt[] = [
+      {
+        provider: 'cloud_fallback_chain',
+        ok: false,
+        reason: err instanceof Error ? err.message : String(err),
+      },
+    ];
+    return {
+      payload: null,
+      diagnostics: formatCloudFallbackDiagnostics(attempts),
+      attempts,
+      configuredProviders,
+    };
+  }
+}
+
 async function extractHtmlFallback(
   url: string,
   cacheKey: string,
   prev: Partial<MetadataPayload> | null,
   now: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  platform?: string
 ): Promise<MetadataPayload> {
   const res = await safeHttpGet(url, 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5', signal);
   if (!res.ok) {
-    return preserveOrFail(cacheKey, prev, now, res.error || 'Could not fetch page metadata.', 'failed', res.status, res.finalUrl);
+    let baseErr = res.error || (res.status ? `HTTP ${res.status}` : 'Could not fetch page metadata.');
+    let extraMeta: Record<string, unknown> | undefined;
+    if (isCloudFallbackBlockStatus(res.status)) {
+      const fb = await tryCloudFallbackMetadata(
+        url,
+        cacheKey,
+        now,
+        platform,
+        `http_${res.status}`,
+        res.error || `HTTP ${res.status}`
+      );
+      if (fb.payload) return fb.payload;
+      baseErr = `${baseErr} | ${fb.diagnostics}`;
+      extraMeta = { fallback_keys_loaded: fb.configuredProviders, cloud_fallback_attempts: fb.attempts };
+    }
+    return preserveOrFail(cacheKey, prev, now, baseErr, 'failed', res.status, res.finalUrl, extraMeta);
   }
 
   const ct = (res.contentType || '').split(';')[0].trim().toLowerCase();
@@ -495,15 +659,28 @@ async function extractHtmlFallback(
   }
 
   const challenge = detectBotChallengeOrLoginWall(res.body, res.finalUrl);
-  if (challenge.blocked) {
+  const shellCheck = !challenge.blocked ? isBlockedOrShellContent(res.body, undefined, res.finalUrl) : null;
+  if (challenge.blocked || shellCheck?.blocked) {
+    const reason = challenge.reason || shellCheck?.reason || 'Bot challenge or empty shell detected';
+    const fb = await tryCloudFallbackMetadata(
+      url,
+      cacheKey,
+      now,
+      platform,
+      challenge.blocked ? 'bot_challenge' : 'shell_blocked',
+      reason
+    );
+    if (fb.payload) return fb.payload;
+    const baseErr = challenge.reason || shellCheck?.reason || 'Site returned a bot-protection / CAPTCHA / login shell page.';
     return preserveOrFail(
       cacheKey,
       prev,
       now,
-      challenge.reason || 'Site returned a bot-protection / CAPTCHA page.',
+      `${baseErr} | ${fb.diagnostics}`,
       'unavailable',
       res.status,
-      res.finalUrl
+      res.finalUrl,
+      { fallback_keys_loaded: fb.configuredProviders, cloud_fallback_attempts: fb.attempts }
     );
   }
 
@@ -550,22 +727,40 @@ async function extractHtmlFallback(
   if (payload.thumbnail_url) prov.thumbnail_url = meta.preview_image ? 'html_meta:og:image' : 'json_ld:image';
   if (payload.favicon_url) prov.favicon_url = 'html_meta:link[rel=icon]';
   payload.provenance = prov;
+  const htmlManifest = mergeMediaManifests(
+    extractMediaManifestFromHtml(res.body, res.finalUrl, {
+      contentType: ct,
+      extraImageUrls: payload.thumbnail_url ? [payload.thumbnail_url] : [],
+    })
+  );
+  payload.mediaManifest = htmlManifest;
   payload.extra = {
     domain,
+    media_manifest: htmlManifest,
     ...(ld.type ? { schema_type: ld.type } : {}),
     ...(ld.price ? { price: ld.price, currency: ld.currency } : {}),
     ...(ld.brand ? { brand: ld.brand } : {}),
   };
 
   if (!payload.title && !payload.description && !payload.thumbnail_url) {
+    const fb = await tryCloudFallbackMetadata(
+      url,
+      cacheKey,
+      now,
+      platform,
+      'empty_js_shell',
+      'No public title, description, or preview metadata found'
+    );
+    if (fb.payload) return fb.payload;
     return preserveOrFail(
       cacheKey,
       prev,
       now,
-      'Page loaded, but no public title, description, or preview metadata was found (page may be JS-rendered or login-walled).',
+      `Page loaded, but no public title, description, or preview metadata was found (page may be JS-rendered or login-walled). | ${fb.diagnostics}`,
       'unavailable',
       res.status,
-      res.finalUrl
+      res.finalUrl,
+      { fallback_keys_loaded: fb.configuredProviders, cloud_fallback_attempts: fb.attempts }
     );
   }
   return finalizeSuccess(payload, now, Boolean(payload.title && (payload.description || payload.author)));
@@ -865,23 +1060,65 @@ export async function extractSourceMetadata(
         // Fall through
       }
     }
+    let xErr = xRes.error || 'Could not retrieve X post metadata (post may be unavailable, deleted, or protected).';
+    let xExtra: Record<string, unknown> | undefined;
+    if (isCloudFallbackBlockStatus(xRes.status)) {
+      const fb = await tryCloudFallbackMetadata(
+        targetUrl,
+        cacheKey,
+        now,
+        'x',
+        `http_${xRes.status}`,
+        xRes.error || `X oEmbed HTTP ${xRes.status}`
+      );
+      if (fb.payload) return { cached: false, metadata: fb.payload };
+      xErr = `${xErr} | ${fb.diagnostics}`;
+      xExtra = { fallback_keys_loaded: fb.configuredProviders, cloud_fallback_attempts: fb.attempts };
+    }
     return {
       cached: false,
       metadata: preserveOrFail(
         cacheKey,
         prev,
         now,
-        xRes.error || 'Could not retrieve X post metadata (post may be unavailable, deleted, or protected).',
+        xErr,
         xRes.status === 404 ? 'unavailable' : 'failed',
         xRes.status,
-        xRes.finalUrl
+        xRes.finalUrl,
+        xExtra
       ),
     };
   }
 
-  // 6. Reddit post (public JSON metadata endpoint; do not spam redundant HTML fallback on 401/403/404/429)
+  // 6. Reddit post (handle /s/ share links immediately via cloud/resolution; otherwise JSON + cloud fallback)
   if (source.platform === 'reddit' && source.source_type === 'social_post') {
-    const jsonUrl = `${targetUrl.replace(/\/$/, '')}.json?raw_json=1&limit=1`;
+    if (isRedditShareUrl(targetUrl)) {
+      const fb = await tryCloudFallbackMetadata(
+        targetUrl,
+        cacheKey,
+        now,
+        'reddit',
+        'reddit_share_url',
+        'Reddit /s/ mobile share link requires redirect resolution and cloud extraction'
+      );
+      if (fb.payload) return { cached: false, metadata: fb.payload };
+      return {
+        cached: false,
+        metadata: preserveOrFail(
+          cacheKey,
+          prev,
+          now,
+          `Could not resolve Reddit /s/ share link cleanly. | ${fb.diagnostics}`,
+          'unavailable',
+          null,
+          targetUrl,
+          { fallback_keys_loaded: fb.configuredProviders, cloud_fallback_attempts: fb.attempts }
+        ),
+      };
+    }
+
+    const cleanPathUrl = targetUrl.split(/[?#]/)[0].replace(/\/+$/, '');
+    const jsonUrl = `${cleanPathUrl}.json?raw_json=1&limit=1`;
     const rRes = await safeHttpGet(jsonUrl, 'application/json', opts.signal);
     if (rRes.ok) {
       try {
@@ -894,19 +1131,111 @@ export async function extractSourceMetadata(
           payload.description = cleanText(post.selftext, 400);
           payload.author = post.author ? `u/${post.author}` : null;
           payload.site_name = post.subreddit_name_prefixed || (post.subreddit ? `r/${post.subreddit}` : 'Reddit');
-          payload.canonical_url = post.permalink ? `https://reddit.com${post.permalink}` : targetUrl;
+          payload.canonical_url = post.permalink ? `https://www.reddit.com${post.permalink}` : targetUrl;
           payload.published_at = Number.isFinite(Number(post.created_utc))
             ? new Date(Number(post.created_utc) * 1000).toISOString()
             : null;
-          payload.thumbnail_url = sanitizeAndNormalizeUrl(post.thumbnail);
           payload.http_status = rRes.status;
           payload.final_url = payload.canonical_url;
+
+          const videoUrls: string[] = [];
+          const audioUrls: string[] = [];
+          const imageUrls: string[] = [];
+          let hlsUrl: string | null = null;
+          let dashUrl: string | null = null;
+          let durationSeconds: number | null = null;
+
+          const addRedditMediaFromObj = (obj: any) => {
+            if (!obj || typeof obj !== 'object') return;
+            const rv = obj.secure_media?.reddit_video || obj.media?.reddit_video || obj.preview?.reddit_video_preview;
+            if (rv && typeof rv === 'object') {
+              if (typeof rv.fallback_url === 'string') {
+                const u = sanitizeAndNormalizeUrl(rv.fallback_url);
+                if (u) {
+                  videoUrls.push(u);
+                  audioUrls.push(...deriveRedditAudioUrls(u, rv.has_audio !== false));
+                }
+              }
+              if (typeof rv.hls_url === 'string') {
+                const u = sanitizeAndNormalizeUrl(rv.hls_url);
+                if (u) {
+                  hlsUrl = hlsUrl || u;
+                  videoUrls.push(u);
+                }
+              }
+              if (typeof rv.dash_url === 'string') {
+                const u = sanitizeAndNormalizeUrl(rv.dash_url);
+                if (u) dashUrl = dashUrl || u;
+              }
+              if (Number.isFinite(Number(rv.duration)) && durationSeconds === null) {
+                durationSeconds = Number(rv.duration);
+              }
+            }
+            if (typeof obj.url_overridden_by_dest === 'string') {
+              const dest = sanitizeAndNormalizeUrl(obj.url_overridden_by_dest);
+              if (dest && /\.(?:jpg|jpeg|png|webp|gif)(?:[?#]|$)|i\.redd\.it|i\.imgur\.com/i.test(dest)) {
+                imageUrls.push(dest);
+              } else if (dest && /\.(?:mp4|mov|webm)(?:[?#]|$)|v\.redd\.it/i.test(dest)) {
+                videoUrls.push(dest);
+                audioUrls.push(...deriveRedditAudioUrls(dest, true));
+              }
+            }
+            if (obj.media_metadata && typeof obj.media_metadata === 'object') {
+              const galleryIds = Array.isArray(obj.gallery_data?.items)
+                ? obj.gallery_data.items.map((it: any) => String(it?.media_id || ''))
+                : Object.keys(obj.media_metadata);
+              for (const gid of galleryIds) {
+                const item = obj.media_metadata[gid];
+                const rawImg = item?.s?.u || item?.s?.gif || item?.s?.mp4;
+                if (typeof rawImg === 'string') {
+                  const u = sanitizeAndNormalizeUrl(decodeHtmlEntities(rawImg));
+                  if (u) {
+                    if (/\.mp4(?:[?#]|$)/i.test(u)) videoUrls.push(u);
+                    else imageUrls.push(u);
+                  }
+                }
+              }
+            }
+            const prevSrc = obj.preview?.images?.[0]?.source?.url;
+            if (typeof prevSrc === 'string') {
+              const u = sanitizeAndNormalizeUrl(decodeHtmlEntities(prevSrc));
+              if (u) imageUrls.push(u);
+            }
+          };
+
+          addRedditMediaFromObj(post);
+          if (Array.isArray(post.crosspost_parent_list)) {
+            for (const cp of post.crosspost_parent_list) addRedditMediaFromObj(cp);
+          }
+          const thumbNorm = typeof post.thumbnail === 'string' && /^https?:\/\//i.test(post.thumbnail)
+            ? sanitizeAndNormalizeUrl(post.thumbnail)
+            : null;
+          if (thumbNorm) imageUrls.push(thumbNorm);
+
+          payload.thumbnail_url = imageUrls[0] || thumbNorm || null;
+          payload.duration_seconds = durationSeconds;
+          const redditManifest = buildMediaManifestFromUrls({
+            baseUrl: payload.canonical_url,
+            hasVideoHint: Boolean(post.is_video || videoUrls.length > 0),
+            videoUrls,
+            audioUrls,
+            imageUrls,
+          });
+          payload.mediaManifest = redditManifest;
           payload.extra = {
             subreddit: post.subreddit || null,
             score: Number.isFinite(Number(post.score)) ? Number(post.score) : null,
             num_comments: Number.isFinite(Number(post.num_comments)) ? Number(post.num_comments) : null,
             is_self: Boolean(post.is_self),
             domain: post.domain || null,
+            media_manifest: redditManifest,
+            ...(videoUrls[0] ? { video_url: videoUrls[0], video_urls: redditManifest.videoUrls } : {}),
+            ...(hlsUrl ? { hls_url: hlsUrl } : {}),
+            ...(dashUrl ? { dash_url: dashUrl } : {}),
+            ...(redditManifest.audioUrls[0] ? { audio_url: redditManifest.audioUrls[0], audio_urls: redditManifest.audioUrls } : {}),
+            ...(redditManifest.imageUrls.length > 0 ? { images: redditManifest.imageUrls } : {}),
+            ...(payload.thumbnail_url ? { thumbnail_url: payload.thumbnail_url } : {}),
+            ...(durationSeconds != null ? { duration_seconds: durationSeconds } : {}),
           };
           payload.provenance = {
             ...(payload.title ? { title: 'reddit_json:data.title' } : {}),
@@ -917,31 +1246,32 @@ export async function extractSourceMetadata(
           return { cached: false, metadata: finalizeSuccess(payload, now, Boolean(payload.title)) };
         }
       } catch {
-        // Fall through to HTML fallback only if 200 JSON body failed to parse
+        // Fall through to cloud fallback when direct JSON is malformed or missing
       }
     }
-    if (rRes.status === 404) {
-      return {
-        cached: false,
-        metadata: preserveOrFail(cacheKey, prev, now, 'Reddit post not found (HTTP 404).', 'unavailable', 404, rRes.finalUrl),
-      };
-    }
-    if (rRes.status === 401 || rRes.status === 403 || rRes.status === 429) {
-      return {
-        cached: false,
-        metadata: preserveOrFail(
-          cacheKey,
-          prev,
-          now,
-          `Reddit public JSON blocked anonymous access (HTTP ${rRes.status}). Use manual content import linked to this capture to supply post text honestly.`,
-          'unavailable',
-          rRes.status,
-          rRes.finalUrl
-        ),
-      };
-    }
-    // Otherwise attempt lightweight HTML meta fallback
-    return { cached: false, metadata: await extractHtmlFallback(targetUrl, cacheKey, prev, now, opts.signal) };
+
+    const fb = await tryCloudFallbackMetadata(
+      targetUrl,
+      cacheKey,
+      now,
+      'reddit',
+      rRes.status ? `http_${rRes.status}` : 'reddit_direct_failed',
+      rRes.error || `Reddit JSON HTTP ${rRes.status || 'error'}`
+    );
+    if (fb.payload) return { cached: false, metadata: fb.payload };
+    return {
+      cached: false,
+      metadata: preserveOrFail(
+        cacheKey,
+        prev,
+        now,
+        `Reddit extraction unavailable (HTTP ${rRes.status || 'err'}). Use manual content import linked to this capture if needed. | ${fb.diagnostics}`,
+        'unavailable',
+        rRes.status,
+        rRes.finalUrl,
+        { fallback_keys_loaded: fb.configuredProviders, cloud_fallback_attempts: fb.attempts }
+      ),
+    };
   }
 
   // 7. arXiv paper (public Atom API)
@@ -999,6 +1329,16 @@ export async function extractSourceMetadata(
     payload.mime_type = headRes.contentType || null;
     payload.file_size_bytes = headRes.contentLength;
     payload.published_at = headRes.lastModified;
+    const headManifest = buildMediaManifestFromUrls({
+      baseUrl: headRes.finalUrl,
+      contentType: headRes.contentType || null,
+      videoUrls: source.source_type === 'video' ? [headRes.finalUrl] : [],
+      audioUrls: source.source_type === 'audio' ? [headRes.finalUrl] : [],
+      imageUrls: source.source_type === 'image' ? [headRes.finalUrl] : [],
+      documentUrls: source.source_type === 'document' ? [headRes.finalUrl] : [],
+    });
+    payload.mediaManifest = headManifest;
+    payload.extra = { ...(payload.extra || {}), media_manifest: headManifest };
     payload.provenance = {
       title: 'url:filename',
       ...(payload.mime_type ? { mime_type: 'http_head:content-type' } : {}),
@@ -1009,5 +1349,5 @@ export async function extractSourceMetadata(
   }
 
   // 9. Standard HTML metadata fetch for websites, articles, docs, profiles, etc.
-  return { cached: false, metadata: await extractHtmlFallback(targetUrl, cacheKey, prev, now, opts.signal) };
+  return { cached: false, metadata: await extractHtmlFallback(targetUrl, cacheKey, prev, now, opts.signal, source.platform) };
 }

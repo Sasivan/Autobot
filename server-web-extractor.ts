@@ -11,6 +11,22 @@ import {
   safeHttpGet,
   sanitizeAndNormalizeUrl,
 } from './server-resource-enrichment.ts';
+import {
+  deriveRedditAudioUrls,
+  formatCloudFallbackDiagnostics,
+  isBlockedOrShellContent,
+  isCloudFallbackConfigured,
+  isRedditShareUrl,
+  isRedditSoftLoginWall,
+  runCloudFallbackChain,
+  type CloudFallbackAttempt,
+} from './server-cloud-fallback.ts';
+import {
+  buildMediaManifestFromUrls,
+  extractMediaManifestFromHtml,
+  mergeMediaManifests,
+  type DiscoveredMediaManifest,
+} from './server-media-manifest.ts';
 
 export const WEB_EXTRACT_CACHE_TTL_S = 24 * 60 * 60; // 24 hours
 const MAX_CLEAN_TEXT_CHARS = 24_000;
@@ -80,6 +96,7 @@ export interface WebStructure {
   table_count: number;
   quality?: WebContentQuality;
   product?: AmazonProductData;
+  media_manifest?: DiscoveredMediaManifest;
 }
 
 export interface TrafilaturaExtractResult {
@@ -239,6 +256,7 @@ export interface WebExtractionPayload {
   last_checked_at: number;
   last_error: string | null;
   preserved_previous: boolean;
+  mediaManifest?: DiscoveredMediaManifest;
 }
 
 export const ELIGIBLE_WEB_TYPES = new Set(['website', 'article', 'social_post', 'social_profile']);
@@ -1266,12 +1284,167 @@ function buildPreservedFallback(
   };
 }
 
+function isCloudFallbackBlockStatus(status: number | null | undefined): boolean {
+  return status === 403 || status === 412 || status === 429 || status === 999;
+}
+
+async function tryCloudFallbackWeb(
+  urlStr: string,
+  platform: string | undefined,
+  checkedAt: number,
+  tier1Status: string,
+  tier1Error: string | null
+): Promise<{
+  payload: WebExtractionPayload | null;
+  diagnostics: string;
+  attempts: CloudFallbackAttempt[];
+}> {
+  if (!isCloudFallbackConfigured()) {
+    return {
+      payload: null,
+      diagnostics: formatCloudFallbackDiagnostics([]),
+      attempts: [],
+    };
+  }
+  try {
+    const fb = await runCloudFallbackChain(urlStr, { platform, tier1Status, tier1Error });
+    const diagnostics = formatCloudFallbackDiagnostics(fb.attempts);
+    if (!fb.ok || !fb.provider) {
+      return { payload: null, diagnostics, attempts: fb.attempts };
+    }
+    const text = (fb.text || fb.description || '').trim().slice(0, MAX_CLEAN_TEXT_CHARS);
+    const wordCount = countWords(text);
+    const hasAudio = Boolean(fb.audioUrls && fb.audioUrls.length > 0);
+    if (wordCount === 0 && !fb.title && fb.imageUrls.length === 0 && fb.videoUrls.length === 0 && !hasAudio) {
+      return {
+        payload: null,
+        diagnostics: `${diagnostics} | fallback returned empty content`,
+        attempts: fb.attempts,
+      };
+    }
+    const provider = `cloud_fallback:${fb.provider}`;
+    const allVideoUrls = [...fb.videoUrls, ...(fb.hlsUrl ? [fb.hlsUrl] : [])].filter(Boolean);
+    const audioUrls = fb.audioUrls || [];
+    const mediaRefs: WebMediaRef[] = [
+      ...allVideoUrls.map((u) => ({ url: u, type: 'video' as const, alt: fb.title || 'Fallback video' })),
+      ...audioUrls.map((u) => ({ url: u, type: 'audio' as const, alt: fb.title || 'Fallback audio' })),
+      ...fb.imageUrls.map((u) => ({ url: u, type: 'image' as const, alt: fb.title || 'Fallback image' })),
+    ].slice(0, MAX_MEDIA_REFS);
+    const quality = scoreWebContentQuality(text, {
+      engine: provider,
+      is_structured_product: Boolean(fb.product),
+    });
+    const prod: AmazonProductData | undefined = fb.product
+      ? {
+          asin: null,
+          isbn10: null,
+          isbn13: null,
+          title: fb.product.name || fb.title || null,
+          brand_or_author: fb.product.brand || fb.author || null,
+          price: fb.product.price || null,
+          currency: fb.product.currency || null,
+          availability: fb.product.availability || null,
+          rating: null,
+          review_count: null,
+          category: null,
+          description: fb.product.description || fb.description || null,
+          image_url: fb.product.images[0] || fb.imageUrls[0] || null,
+          bullet_points: [],
+          specifications: {},
+        }
+      : undefined;
+    const fbManifest = buildMediaManifestFromUrls({
+      baseUrl: fb.canonicalUrl || urlStr,
+      contentType: 'text/html',
+      hasVideoHint: allVideoUrls.length > 0,
+      videoUrls: allVideoUrls,
+      audioUrls,
+      imageUrls: [...(fb.product?.images || []), ...fb.imageUrls, ...(fb.thumbnailUrl ? [fb.thumbnailUrl] : [])],
+    });
+    const isPartialFallback = fb.status === 'partial' || fb.provider === 'web_index_fallback';
+    return {
+      payload: {
+        status: isPartialFallback ? 'partial' : wordCount >= 15 ? 'extracted' : 'partial',
+        provider,
+        title: fb.title || fb.product?.name || null,
+        author: fb.author || fb.product?.brand || null,
+        site_name: fb.siteName || extractDomain(fb.canonicalUrl || urlStr),
+        canonical_url: sanitizeAndNormalizeUrl(fb.canonicalUrl || urlStr),
+        published_at: fb.publishedAt || null,
+        language: fb.language || null,
+        excerpt: makeExcerpt(fb.description || text),
+        clean_text: text,
+        word_count: wordCount,
+        reading_time_min: estimateReadingMin(wordCount),
+        structure_json: {
+          ...emptyStructure(),
+          quality,
+          media_manifest: fbManifest,
+          ...(prod ? { product: prod } : {}),
+        },
+        links_json: [],
+        media_refs_json: mediaRefs,
+        social_meta_json: null,
+        provenance_json: {
+          clean_text: provider,
+          fallback_used: fb.provider,
+          tier1_status: tier1Status,
+        },
+        http_status: 200,
+        final_url: fb.canonicalUrl || urlStr,
+        cache_ttl_seconds: WEB_EXTRACT_CACHE_TTL_S,
+        cached_until: checkedAt + WEB_EXTRACT_CACHE_TTL_S,
+        extracted_at: checkedAt,
+        last_checked_at: checkedAt,
+        last_error: null,
+        preserved_previous: false,
+        mediaManifest: fbManifest,
+      },
+      diagnostics,
+      attempts: fb.attempts,
+    };
+  } catch (err) {
+    const attempts: CloudFallbackAttempt[] = [
+      {
+        provider: 'cloud_fallback_chain',
+        ok: false,
+        reason: err instanceof Error ? err.message : String(err),
+      },
+    ];
+    return {
+      payload: null,
+      diagnostics: formatCloudFallbackDiagnostics(attempts),
+      attempts,
+    };
+  }
+}
+
 async function extractRedditContent(
   urlStr: string,
   prev: PreviousWebExtraction | null,
   checkedAt: number,
   signal?: AbortSignal
 ): Promise<WebExtractionPayload> {
+  if (isRedditShareUrl(urlStr)) {
+    const fb = await tryCloudFallbackWeb(
+      urlStr,
+      'reddit',
+      checkedAt,
+      'reddit_share_url',
+      'Reddit /s/ mobile share link requires redirect resolution and cloud extraction'
+    );
+    if (fb.payload) return fb.payload;
+    return buildPreservedFallback(
+      prev,
+      'unavailable',
+      'reddit_json',
+      null,
+      urlStr,
+      `Could not resolve Reddit /s/ share link cleanly. | ${fb.diagnostics}`,
+      checkedAt
+    );
+  }
+
   let jsonUrl: string;
   try {
     const parsed = new URL(urlStr);
@@ -1283,11 +1456,19 @@ async function extractRedditContent(
 
   const resp = await safeHttpGet(jsonUrl, 'application/json', signal);
   if (!resp.ok) {
+    const fb = await tryCloudFallbackWeb(
+      urlStr,
+      'reddit',
+      checkedAt,
+      resp.status ? `http_${resp.status}` : 'reddit_fetch_failed',
+      resp.error || `Reddit HTTP ${resp.status}`
+    );
+    if (fb.payload) return fb.payload;
     const st: WebExtractionStatus = resp.status === 401 || resp.status === 403 || resp.status === 404 || resp.status === 429 ? 'unavailable' : 'failed';
     const note = resp.status
       ? `Reddit public JSON returned HTTP ${resp.status} (anonymous access may be rate-limited or blocked). Use manual content import linked to this capture to supply post text honestly.`
       : resp.error || 'Reddit fetch failed.';
-    return buildPreservedFallback(prev, st, 'reddit_json', resp.status, resp.finalUrl, note, checkedAt);
+    return buildPreservedFallback(prev, st, 'reddit_json', resp.status, resp.finalUrl, `${note} | ${fb.diagnostics}`, checkedAt);
   }
 
   try {
@@ -1295,7 +1476,17 @@ async function extractRedditContent(
     const listing = Array.isArray(parsed) ? parsed[0] : parsed;
     const post = listing?.data?.children?.[0]?.data;
     if (!post || typeof post !== 'object') {
-      return buildPreservedFallback(prev, 'unavailable', 'reddit_json', resp.status, resp.finalUrl, 'Reddit JSON response did not contain post data.', checkedAt);
+      const fb = await tryCloudFallbackWeb(urlStr, 'reddit', checkedAt, 'reddit_empty_json', 'Reddit JSON missing post data');
+      if (fb.payload) return fb.payload;
+      return buildPreservedFallback(
+        prev,
+        'unavailable',
+        'reddit_json',
+        resp.status,
+        resp.finalUrl,
+        `Reddit JSON response did not contain post data. | ${fb.diagnostics}`,
+        checkedAt
+      );
     }
 
     const title = cleanText(post.title, 300);
@@ -1329,14 +1520,64 @@ async function extractRedditContent(
     }
 
     const mediaRefs: WebMediaRef[] = [];
-    if (typeof post.thumbnail === 'string' && /^https?:\/\//i.test(post.thumbnail)) {
-      const n = sanitizeAndNormalizeUrl(post.thumbnail);
-      if (n) mediaRefs.push({ url: n, type: 'image', alt: title || 'Reddit thumbnail' });
+    const redditVideoUrls: string[] = [];
+    const redditAudioUrls: string[] = [];
+    const pushMediaRef = (rawUrl: string | null | undefined, type: WebMediaRef['type'], alt: string | null) => {
+      if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return;
+      const n = sanitizeAndNormalizeUrl(decodeHtmlEntities(rawUrl));
+      if (!n) return;
+      if (type === 'video') redditVideoUrls.push(n);
+      if (type === 'audio') redditAudioUrls.push(n);
+      if (!mediaRefs.some((m) => m.url === n) && mediaRefs.length < MAX_MEDIA_REFS) {
+        mediaRefs.push({ url: n, type, alt });
+      }
+    };
+
+    const inspectRedditPostMedia = (obj: any) => {
+      if (!obj || typeof obj !== 'object') return;
+      const rv = obj.secure_media?.reddit_video || obj.media?.reddit_video || obj.preview?.reddit_video_preview;
+      if (rv && typeof rv === 'object') {
+        if (typeof rv.fallback_url === 'string') {
+          pushMediaRef(rv.fallback_url, 'video', title || 'Reddit video');
+          for (const au of deriveRedditAudioUrls(rv.fallback_url, rv.has_audio !== false)) {
+            pushMediaRef(au, 'audio', title || 'Reddit audio');
+          }
+        }
+        if (typeof rv.hls_url === 'string') {
+          pushMediaRef(rv.hls_url, 'video', title || 'Reddit HLS video');
+        }
+      }
+      if (typeof obj.url_overridden_by_dest === 'string') {
+        if (/\.(?:jpg|jpeg|png|webp|gif)(?:[?#]|$)|i\.redd\.it|i\.imgur\.com/i.test(obj.url_overridden_by_dest)) {
+          pushMediaRef(obj.url_overridden_by_dest, 'image', title || 'Reddit image');
+        } else if (/\.(?:mp4|mov|webm)(?:[?#]|$)|v\.redd\.it/i.test(obj.url_overridden_by_dest)) {
+          pushMediaRef(obj.url_overridden_by_dest, 'video', title || 'Reddit video');
+          for (const au of deriveRedditAudioUrls(obj.url_overridden_by_dest, true)) {
+            pushMediaRef(au, 'audio', title || 'Reddit audio');
+          }
+        }
+      }
+      if (obj.media_metadata && typeof obj.media_metadata === 'object') {
+        const ids = Array.isArray(obj.gallery_data?.items)
+          ? obj.gallery_data.items.map((it: any) => String(it?.media_id || ''))
+          : Object.keys(obj.media_metadata);
+        for (const gid of ids) {
+          const rawImg = obj.media_metadata[gid]?.s?.u || obj.media_metadata[gid]?.s?.gif || obj.media_metadata[gid]?.s?.mp4;
+          if (typeof rawImg === 'string') {
+            pushMediaRef(rawImg, /\.mp4(?:[?#]|$)/i.test(rawImg) ? 'video' : 'image', title || 'Reddit gallery media');
+          }
+        }
+      }
+      const prevSrc = obj.preview?.images?.[0]?.source?.url;
+      if (typeof prevSrc === 'string') pushMediaRef(prevSrc, 'image', title || 'Reddit preview');
+    };
+
+    inspectRedditPostMedia(post);
+    if (Array.isArray(post.crosspost_parent_list)) {
+      for (const cp of post.crosspost_parent_list) inspectRedditPostMedia(cp);
     }
-    const previewUrl = post.preview?.images?.[0]?.source?.url;
-    if (typeof previewUrl === 'string') {
-      const n = sanitizeAndNormalizeUrl(decodeHtmlEntities(previewUrl));
-      if (n && !mediaRefs.some((m) => m.url === n)) mediaRefs.push({ url: n, type: 'image', alt: title || 'Reddit preview' });
+    if (typeof post.thumbnail === 'string' && /^https?:\/\//i.test(post.thumbnail)) {
+      pushMediaRef(post.thumbnail, 'image', title || 'Reddit thumbnail');
     }
 
     const cleanParts: string[] = [];
@@ -1355,13 +1596,21 @@ async function extractRedditContent(
       social_meta: 'reddit_json',
     };
 
+    const redditManifest = buildMediaManifestFromUrls({
+      baseUrl: urlStr,
+      hasVideoHint: Boolean(post.is_video || redditVideoUrls.length > 0),
+      videoUrls: redditVideoUrls,
+      audioUrls: redditAudioUrls,
+      imageUrls: mediaRefs.filter((m) => m.type === 'image').map((m) => m.url),
+    });
+
     return {
       status: cleanTextAll ? 'extracted' : 'partial',
       provider: 'reddit_json',
       title,
       author,
       site_name: subreddit ? `Reddit · ${subreddit}` : 'Reddit',
-      canonical_url: sanitizeAndNormalizeUrl(urlStr),
+      canonical_url: sanitizeAndNormalizeUrl(post.permalink ? `https://www.reddit.com${post.permalink}` : urlStr),
       published_at: publishedAt,
       language: null,
       excerpt: makeExcerpt(body || title || ''),
@@ -1374,6 +1623,7 @@ async function extractRedditContent(
         list_item_count: comments.length,
         code_block_count: (body.match(/```/g) || []).length > 1 ? Math.floor((body.match(/```/g) || []).length / 2) : 0,
         table_count: 0,
+        media_manifest: redditManifest,
       },
       links_json: links,
       media_refs_json: mediaRefs,
@@ -1395,6 +1645,7 @@ async function extractRedditContent(
       last_checked_at: checkedAt,
       last_error: null,
       preserved_previous: false,
+      mediaManifest: redditManifest,
     };
   } catch (err) {
     return buildPreservedFallback(
@@ -1418,11 +1669,17 @@ async function extractXOembedContent(
   const oembedUrl = `https://publish.twitter.com/oembed?url=${encodeURIComponent(urlStr)}&omit_script=true`;
   const resp = await safeHttpGet(oembedUrl, 'application/json', signal);
   if (!resp.ok) {
+    let fbDiag: string | null = null;
+    if (isCloudFallbackBlockStatus(resp.status)) {
+      const fb = await tryCloudFallbackWeb(urlStr, 'x', checkedAt, `http_${resp.status}`, resp.error || `X oEmbed HTTP ${resp.status}`);
+      if (fb.payload) return fb.payload;
+      fbDiag = fb.diagnostics;
+    }
     const st: WebExtractionStatus = resp.status === 401 || resp.status === 403 || resp.status === 404 ? 'unavailable' : 'failed';
-    const note = resp.status
+    const baseNote = resp.status
       ? `X/Twitter oEmbed returned HTTP ${resp.status} (post may be unavailable, protected, or synthetic).`
       : resp.error || 'X/Twitter oEmbed fetch failed.';
-    return buildPreservedFallback(prev, st, 'x_oembed', resp.status, resp.finalUrl, note, checkedAt);
+    return buildPreservedFallback(prev, st, 'x_oembed', resp.status, resp.finalUrl, fbDiag ? `${baseNote} | ${fbDiag}` : baseNote, checkedAt);
   }
 
   try {
@@ -1514,15 +1771,22 @@ async function extractWebpageContent(
   prev: PreviousWebExtraction | null,
   checkedAt: number,
   signal?: AbortSignal,
-  trafilaturaFn?: TrafilaturaExtractFn
+  trafilaturaFn?: TrafilaturaExtractFn,
+  platform?: string
 ): Promise<WebExtractionPayload> {
   const resp = await safeHttpGet(urlStr, 'text/html,application/xhtml+xml,text/plain;q=0.8,*/*;q=0.5', signal, 2 * 1024 * 1024);
   if (!resp.ok) {
+    let fbDiag: string | null = null;
+    if (isCloudFallbackBlockStatus(resp.status)) {
+      const fb = await tryCloudFallbackWeb(urlStr, platform, checkedAt, `http_${resp.status}`, resp.error || `HTTP ${resp.status}`);
+      if (fb.payload) return fb.payload;
+      fbDiag = fb.diagnostics;
+    }
     const st: WebExtractionStatus = resp.status === 401 || resp.status === 403 || resp.status === 404 || resp.status === 429 ? 'unavailable' : 'failed';
-    const note = resp.status
+    const baseNote = resp.status
       ? `Page returned HTTP ${resp.status}.${resp.status === 401 || resp.status === 403 || resp.status === 404 ? ' Use manual content import linked to this capture if you have the page text.' : ''}`
       : resp.error || 'Page fetch failed.';
-    return buildPreservedFallback(prev, st, 'html_article_parser', resp.status, resp.finalUrl, note, checkedAt);
+    return buildPreservedFallback(prev, st, 'html_article_parser', resp.status, resp.finalUrl, fbDiag ? `${baseNote} | ${fbDiag}` : baseNote, checkedAt);
   }
 
   const ct = resp.contentType.toLowerCase();
@@ -1572,14 +1836,25 @@ async function extractWebpageContent(
   }
 
   const challenge = detectBotChallengeOrLoginWall(resp.body, resp.finalUrl);
-  if (challenge.blocked) {
+  const shellEarly = !challenge.blocked ? isBlockedOrShellContent(resp.body, undefined, resp.finalUrl) : null;
+  if (challenge.blocked || shellEarly?.blocked) {
+    const reason = challenge.reason || shellEarly?.reason || 'Bot challenge or blocked shell detected';
+    const fb = await tryCloudFallbackWeb(
+      urlStr,
+      platform,
+      checkedAt,
+      challenge.blocked ? 'bot_challenge' : 'shell_blocked',
+      reason
+    );
+    if (fb.payload) return fb.payload;
+    const baseNote = challenge.reason || shellEarly?.reason || 'Site returned a bot-protection / CAPTCHA page.';
     return buildPreservedFallback(
       prev,
       'unavailable',
       'html_article_parser',
       resp.status,
       resp.finalUrl,
-      challenge.reason || 'Site returned a bot-protection / CAPTCHA page.',
+      `${baseNote} | ${fb.diagnostics}`,
       checkedAt
     );
   }
@@ -1627,6 +1902,13 @@ async function extractWebpageContent(
     if (lang) provenance.language = 'html.lang';
     if (canonical) provenance.canonical_url = meta.canonical_url ? 'link:canonical' : 'http_final_url';
 
+    const amzManifest = mergeMediaManifests(
+      extractMediaManifestFromHtml(resp.body, resp.finalUrl, {
+        contentType: ct,
+        extraImageUrls: mediaRefs.filter((m) => m.type === 'image').map((m) => m.url),
+      })
+    );
+
     return {
       status: wordCount >= 15 ? 'extracted' : 'partial',
       provider: 'amazon_product_structured',
@@ -1648,6 +1930,7 @@ async function extractWebpageContent(
         table_count: amazonStructured.table_count,
         quality,
         product: p,
+        media_manifest: amzManifest,
       },
       links_json: parsed.links,
       media_refs_json: mediaRefs,
@@ -1661,6 +1944,7 @@ async function extractWebpageContent(
       last_checked_at: checkedAt,
       last_error: null,
       preserved_previous: false,
+      mediaManifest: amzManifest,
     };
   }
 
@@ -1859,7 +2143,48 @@ async function extractWebpageContent(
   }
 
   const wordCount = countWords(finalText);
+  const redditSoftWall = isRedditSoftLoginWall(`${resp.body.slice(0, 12000)}\n${finalText}`, wordCount, title);
+  const shellLate = isBlockedOrShellContent(
+    `${resp.body.slice(0, 12000)}\n${finalText}`,
+    title || undefined,
+    resp.finalUrl,
+    { ogTitle: meta.official_title, ogDescription: meta.description, mediaCount: mediaRefs.length }
+  );
+  let fallbackDiag: string | null = null;
+  if (wordCount < 40 || redditSoftWall || shellLate.blocked) {
+    const fb = await tryCloudFallbackWeb(
+      urlStr,
+      platform,
+      checkedAt,
+      redditSoftWall ? 'reddit_login_wall' : shellLate.blocked ? 'shell_blocked' : 'empty_js_shell',
+      redditSoftWall
+        ? `Reddit soft login wall detected (${wordCount} words)`
+        : shellLate.blocked
+          ? (shellLate.reason || 'Blocked shell detected')
+          : `Direct HTML yielded only ${wordCount} words`
+    );
+    if (fb.payload && (fb.payload.word_count > wordCount || redditSoftWall || shellLate.blocked)) {
+      return fb.payload;
+    }
+    fallbackDiag = fb.diagnostics;
+  }
   const status: WebExtractionStatus = wordCount >= 15 ? (usedMetaFallback ? 'partial' : 'extracted') : (title || finalText) ? 'partial' : 'unavailable';
+
+  const pageManifest = mergeMediaManifests(
+    extractMediaManifestFromHtml(resp.body, resp.finalUrl, {
+      contentType: ct,
+      extraImageUrls: mediaRefs.filter((m) => m.type === 'image').map((m) => m.url),
+      extraVideoUrls: mediaRefs.filter((m) => m.type === 'video').map((m) => m.url),
+    })
+  );
+
+  const baseLastError = status === 'partial'
+    ? (usedMetaFallback
+      ? 'Page appears JS-rendered or minimal; extracted public OpenGraph/JSON-LD metadata only. Use manual content import for full text.'
+      : 'Very little readable body text found (page may be JS-rendered or minimal).')
+    : status === 'unavailable'
+      ? 'No readable public text or metadata found (page may be JS-rendered or login-walled).'
+      : null;
 
   return {
     status,
@@ -1877,6 +2202,7 @@ async function extractWebpageContent(
     structure_json: {
       ...parsed.structure,
       quality: finalQuality,
+      media_manifest: pageManifest,
     },
     links_json: parsed.links,
     media_refs_json: mediaRefs,
@@ -1896,14 +2222,11 @@ async function extractWebpageContent(
     cached_until: checkedAt + WEB_EXTRACT_CACHE_TTL_S,
     extracted_at: checkedAt,
     last_checked_at: checkedAt,
-    last_error: status === 'partial'
-      ? (usedMetaFallback
-        ? 'Page appears JS-rendered or minimal; extracted public OpenGraph/JSON-LD metadata only. Use manual content import for full text.'
-        : 'Very little readable body text found (page may be JS-rendered or minimal).')
-      : status === 'unavailable'
-        ? 'No readable public text or metadata found (page may be JS-rendered or login-walled).'
-        : null,
+    last_error: baseLastError
+      ? (fallbackDiag ? `${baseLastError} | ${fallbackDiag}` : baseLastError)
+      : null,
     preserved_previous: false,
+    mediaManifest: pageManifest,
   };
 }
 
@@ -2090,6 +2413,6 @@ export async function extractWebOrSocialContent(
     return { cached: false, payload };
   }
 
-  const payload = await extractWebpageContent(targetUrl, prev, checkedAt, opts.signal, opts.trafilatura);
+  const payload = await extractWebpageContent(targetUrl, prev, checkedAt, opts.signal, opts.trafilatura, source.platform);
   return { cached: false, payload };
 }

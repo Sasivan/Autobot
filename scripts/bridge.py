@@ -2290,7 +2290,7 @@ CREATE INDEX IF NOT EXISTS ma_capture_idx ON media_analysis(capture_id);
 CREATE INDEX IF NOT EXISTS ma_checked_idx ON media_analysis(last_checked_at DESC);
 """
 
-_VALID_MEDIA_STATUSES = {"completed", "partial", "unavailable", "failed"}
+_VALID_MEDIA_STATUSES = {"completed", "partial", "skipped", "unavailable", "failed"}
 _VALID_ACQ_STATUSES = {"acquired", "reused_local", "unavailable", "failed"}
 _VALID_ASR_STATUSES = {"transcribed", "no_speech_detected", "no_audio_track", "skipped", "failed"}
 
@@ -2450,7 +2450,7 @@ CREATE INDEX IF NOT EXISTS va_capture_idx ON visual_analysis(capture_id);
 CREATE INDEX IF NOT EXISTS va_checked_idx ON visual_analysis(last_checked_at DESC);
 """
 
-_VALID_VISUAL_STATUSES = {"completed", "partial", "unavailable", "failed"}
+_VALID_VISUAL_STATUSES = {"completed", "partial", "skipped", "unavailable", "failed"}
 
 
 def _ensure_visual_analysis_schema(conn: sqlite3.Connection) -> None:
@@ -7769,6 +7769,292 @@ def _run_op(payload: dict[str, Any]) -> None:
             _emit({"ok": True, "capture": _capture_row_to_dict(row)})
             return
 
+        if op == "get_capture_full":
+            cid = int(payload["id"])
+            cap_row = conn.execute("SELECT * FROM captures WHERE id = ?", (cid,)).fetchone()
+            if not cap_row:
+                _emit({"error": f"Capture #{cid} not found.", "code": "not_found"}, 4)
+                return
+            capture_out = _capture_row_to_dict(cap_row)
+
+            src_row = conn.execute(
+                """SELECT s.*, c.input_kind AS capture_input_kind, c.title AS capture_title,
+                          c.original_url AS capture_original_url,
+                          c.original_filename AS capture_original_filename,
+                          c.status AS capture_status
+                   FROM sources s
+                   LEFT JOIN captures c ON c.id = s.capture_id
+                   WHERE s.capture_id = ?
+                   ORDER BY s.id ASC LIMIT 1""",
+                (cid,),
+            ).fetchone()
+            source_out = _source_row_to_dict(src_row) if src_row else None
+
+            run_rows = conn.execute(
+                """SELECT r.*, c.title AS capture_title, c.original_url AS capture_original_url,
+                          c.original_filename AS capture_original_filename, c.input_kind AS capture_input_kind,
+                          c.linked_shortcode AS linked_shortcode,
+                          s.platform AS platform, s.source_type AS source_type
+                   FROM pipeline_runs r
+                   LEFT JOIN captures c ON c.id = r.capture_id
+                   LEFT JOIN sources s ON s.id = r.source_id
+                   WHERE r.capture_id = ?
+                   ORDER BY r.id DESC
+                   LIMIT 50""",
+                (cid,),
+            ).fetchall()
+            runs_out: list[dict[str, Any]] = []
+            for idx, rr in enumerate(run_rows):
+                rid = int(rr["id"])
+                if idx < 5:
+                    full = _load_pipeline_run_full(conn, rid)
+                    if full:
+                        runs_out.append(full)
+                        continue
+                d = _pipeline_run_row_to_dict(rr)
+                d["stages"] = [
+                    _pipeline_stage_row_to_dict(sr)
+                    for sr in conn.execute(
+                        "SELECT * FROM pipeline_stage_runs WHERE run_id = ? ORDER BY id ASC",
+                        (rid,),
+                    ).fetchall()
+                ]
+                runs_out.append(d)
+
+            err_total = int(
+                conn.execute("SELECT COUNT(*) FROM stage1_error_events WHERE capture_id = ?", (cid,)).fetchone()[0]
+            )
+            err_rows = conn.execute(
+                "SELECT * FROM stage1_error_events WHERE capture_id = ? ORDER BY occurred_at DESC, id DESC LIMIT 120",
+                (cid,),
+            ).fetchall()
+            eids = [int(r["id"]) for r in err_rows]
+            rec_map: dict[int, list[dict[str, Any]]] = {}
+            if eids:
+                ph = ",".join("?" for _ in eids)
+                for rr in conn.execute(
+                    f"SELECT * FROM stage1_recovery_actions WHERE error_event_id IN ({ph}) ORDER BY id DESC",
+                    tuple(eids),
+                ).fetchall():
+                    rec_map.setdefault(int(rr["error_event_id"]), []).append(_s1_rec_row_to_dict(rr))
+            errors_out = [_s1_err_row_to_dict(r, rec_map.get(int(r["id"]), [])) for r in err_rows]
+
+            metadata_out = None
+            media_out = None
+            univ_out = None
+            visual_out = None
+            web_out = None
+            repo_doc_out = None
+            understanding_out = None
+            exp_out = None
+            ent_out = None
+            imp_out = None
+            cls_out = None
+
+            if src_row:
+                sid = int(src_row["id"])
+                m_row = conn.execute(
+                    """SELECT m.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                              s.canonical_key, s.linked_shortcode, c.title AS capture_title
+                       FROM source_metadata m
+                       LEFT JOIN sources s ON s.id = m.source_id
+                       LEFT JOIN captures c ON c.id = m.capture_id
+                       WHERE m.source_id = ?""",
+                    (sid,),
+                ).fetchone()
+                if m_row:
+                    metadata_out = _metadata_row_to_dict(m_row)
+
+                ma_row = conn.execute(
+                    """SELECT ma.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                              s.canonical_key, s.linked_shortcode, c.title AS capture_title,
+                              c.input_kind AS capture_input_kind, c.original_filename AS capture_original_filename
+                       FROM media_analysis ma
+                       LEFT JOIN sources s ON s.id = ma.source_id
+                       LEFT JOIN captures c ON c.id = ma.capture_id
+                       WHERE ma.source_id = ?""",
+                    (sid,),
+                ).fetchone()
+                if ma_row:
+                    media_out = _media_analysis_row_to_dict(ma_row)
+
+                u_row = conn.execute(
+                    """SELECT u.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                              s.linked_shortcode, c.title AS capture_title
+                       FROM universal_media_extractions u
+                       LEFT JOIN sources s ON s.id = u.source_id
+                       LEFT JOIN captures c ON c.id = u.capture_id
+                       WHERE u.source_id = ?""",
+                    (sid,),
+                ).fetchone()
+                if u_row:
+                    univ_out = _universal_media_row_to_dict(u_row)
+
+                va_row = conn.execute(
+                    """SELECT va.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                              s.canonical_key, s.linked_shortcode, c.title AS capture_title,
+                              c.input_kind AS capture_input_kind, c.original_filename AS capture_original_filename
+                       FROM visual_analysis va
+                       LEFT JOIN sources s ON s.id = va.source_id
+                       LEFT JOIN captures c ON c.id = va.capture_id
+                       WHERE va.source_id = ?""",
+                    (sid,),
+                ).fetchone()
+                if va_row:
+                    visual_out = _visual_analysis_row_to_dict(va_row)
+
+                we_row = conn.execute(
+                    """SELECT we.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                              s.canonical_key, s.linked_shortcode, c.title AS capture_title
+                       FROM web_extractions we
+                       LEFT JOIN sources s ON s.id = we.source_id
+                       LEFT JOIN captures c ON c.id = we.capture_id
+                       WHERE we.source_id = ?""",
+                    (sid,),
+                ).fetchone()
+                if we_row:
+                    web_out = _web_extraction_row_to_dict(we_row)
+
+                rd_row = conn.execute(
+                    """SELECT rd.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                              s.canonical_key, s.linked_shortcode, c.title AS capture_title,
+                              c.input_kind AS capture_input_kind, c.original_filename AS capture_original_filename
+                       FROM repo_doc_extractions rd
+                       LEFT JOIN sources s ON s.id = rd.source_id
+                       LEFT JOIN captures c ON c.id = rd.capture_id
+                       WHERE rd.source_id = ?""",
+                    (sid,),
+                ).fetchone()
+                if rd_row:
+                    repo_doc_out = _repo_doc_row_to_dict(rd_row)
+
+                cu_row = conn.execute(
+                    """SELECT cu.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                              s.linked_shortcode, c.title AS capture_title,
+                              c.original_filename AS capture_original_filename
+                       FROM content_understanding cu
+                       LEFT JOIN sources s ON s.id = cu.source_id
+                       LEFT JOIN captures c ON c.id = cu.capture_id
+                       WHERE cu.source_id = ?""",
+                    (sid,),
+                ).fetchone()
+                if cu_row:
+                    understanding_out = _understanding_row_to_dict(cu_row)
+
+                edr = conn.execute(
+                    """SELECT edr.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                              s.linked_shortcode, c.title AS capture_title,
+                              c.original_filename AS capture_original_filename
+                       FROM explicit_discovery_runs edr
+                       JOIN sources s ON s.id = edr.source_id
+                       JOIN captures c ON c.id = edr.capture_id
+                       WHERE edr.source_id = ?""",
+                    (sid,),
+                ).fetchone()
+                if edr:
+                    exp_out = _explicit_run_row_to_dict(edr)
+                    exp_out["resources"] = [
+                        _explicit_resource_row_to_dict(rr)
+                        for rr in conn.execute(
+                            "SELECT * FROM explicit_resources WHERE source_id = ? ORDER BY confidence DESC, occurrence_count DESC, display_name ASC",
+                            (sid,),
+                        ).fetchall()
+                    ]
+
+                err_run = conn.execute(
+                    """SELECT err.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                              s.linked_shortcode, c.title AS capture_title,
+                              c.original_filename AS capture_original_filename
+                       FROM entity_recognition_runs err
+                       JOIN sources s ON s.id = err.source_id
+                       JOIN captures c ON c.id = err.capture_id
+                       WHERE err.source_id = ?""",
+                    (sid,),
+                ).fetchone()
+                if err_run:
+                    ent_out = _entity_run_row_to_dict(err_run)
+                    ent_out["entities"] = [
+                        _recognized_entity_row_to_dict(er)
+                        for er in conn.execute(
+                            "SELECT * FROM recognized_entities WHERE source_id = ? ORDER BY confidence DESC, mention_count DESC, canonical_name ASC",
+                            (sid,),
+                        ).fetchall()
+                    ]
+                    ent_out["dedup_logs"] = [
+                        _dedup_log_row_to_dict(dr)
+                        for dr in conn.execute(
+                            "SELECT * FROM entity_dedup_logs WHERE source_id = ? ORDER BY id ASC LIMIT 100",
+                            (sid,),
+                        ).fetchall()
+                    ]
+
+                idr = conn.execute(
+                    """SELECT idr.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                              s.linked_shortcode, c.title AS capture_title,
+                              c.original_filename AS capture_original_filename
+                       FROM implicit_discovery_runs idr
+                       JOIN sources s ON s.id = idr.source_id
+                       JOIN captures c ON c.id = idr.capture_id
+                       WHERE idr.source_id = ?""",
+                    (sid,),
+                ).fetchone()
+                if idr:
+                    imp_out = _implicit_run_row_to_dict(idr)
+                    imp_out["resources"] = [
+                        _implicit_resource_row_to_dict(rr)
+                        for rr in conn.execute(
+                            "SELECT * FROM implicit_resources WHERE source_id = ? ORDER BY confidence DESC, display_name ASC",
+                            (sid,),
+                        ).fetchall()
+                    ]
+
+                rcr = conn.execute(
+                    """SELECT rcr.*, s.platform, s.source_type, s.original_input, s.normalized_url,
+                              s.linked_shortcode, c.title AS capture_title,
+                              c.original_filename AS capture_original_filename
+                       FROM resource_classification_runs rcr
+                       JOIN sources s ON s.id = rcr.source_id
+                       JOIN captures c ON c.id = rcr.capture_id
+                       WHERE rcr.source_id = ?""",
+                    (sid,),
+                ).fetchone()
+                if rcr:
+                    cls_out = _classification_run_row_to_dict(rcr)
+                    cls_out["classifications"] = [
+                        _classification_row_to_dict(cr)
+                        for cr in conn.execute(
+                            """SELECT rc.*
+                               FROM resource_classification_source_links rcsl
+                               JOIN resource_classifications rc ON rc.id = rcsl.classification_id
+                               WHERE rcsl.source_id = ?
+                               ORDER BY rc.origin_kind ASC, rc.confidence DESC, rc.display_name ASC""",
+                            (sid,),
+                        ).fetchall()
+                    ]
+
+            _emit({
+                "ok": True,
+                "capture": capture_out,
+                "source": source_out,
+                "metadata": metadata_out,
+                "media": media_out,
+                "universal_media": univ_out,
+                "visual": visual_out,
+                "web": web_out,
+                "repo_doc": repo_doc_out,
+                "understanding": understanding_out,
+                "pipeline_runs": runs_out,
+                "errors": errors_out,
+                "errors_total": err_total,
+                "stage2": {
+                    "explicit_discovery": exp_out,
+                    "entity_recognition": ent_out,
+                    "implicit_discovery": imp_out,
+                    "classification": cls_out,
+                },
+            })
+            return
+
         if op == "create_capture":
             capture_key = str(payload.get("capture_key") or "").strip()
             input_kind = str(payload.get("input_kind") or "").strip()
@@ -10624,12 +10910,13 @@ def _run_op(payload: dict[str, Any]) -> None:
                     (idem_key,),
                 ).fetchone()
             elif capture_id is not None:
-                row = conn.execute(
-                    """SELECT id FROM pipeline_runs
-                       WHERE capture_id = ? AND status IN ('completed', 'partial')
+                latest = conn.execute(
+                    """SELECT id, status FROM pipeline_runs
+                       WHERE capture_id = ?
                        ORDER BY id DESC LIMIT 1""",
                     (int(capture_id),),
                 ).fetchone()
+                row = latest if (latest and latest["status"] == "completed") else None
             if not row:
                 _emit({"ok": True, "found": False, "run": None})
                 return

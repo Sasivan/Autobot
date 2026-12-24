@@ -760,8 +760,10 @@ export function classifyStage1Error(input: Stage1ErrorEventInput): ClassifiedSta
       rootCause = rootCause || 'Input file is missing, empty, truncated, or structurally corrupted.';
       actionableHint = actionableHint || 'Re-upload a valid intact file; previous valid outputs are preserved.';
     }
-    // 16. Unsupported formats / schemes
+    // 16. Unsupported formats / schemes / ineligible stages
     else if (
+      /source type .+ is not eligible/i.test(errMsg) ||
+      lower.includes('unsupported image url source') ||
       lower.includes('unsupported file type') ||
       lower.includes('unsupported scheme') ||
       lower.includes('blocked active mime') ||
@@ -770,12 +772,26 @@ export function classifyStage1Error(input: Stage1ErrorEventInput): ClassifiedSta
       lower.includes('not supported')
     ) {
       category = 'unsupported_format';
-      errorCode = 'UNSUPPORTED_FORMAT';
+      errorCode = /source type .+ is not eligible/i.test(errMsg)
+        ? 'STAGE_NOT_APPLICABLE'
+        : lower.includes('unsupported image url source')
+          ? 'UNSUPPORTED_IMAGE_SOURCE'
+          : 'UNSUPPORTED_FORMAT';
       outcomeKind = 'not_applicable';
       severity = 'low';
       retryable = false;
-      rootCause = rootCause || 'Input format, MIME type, or URL scheme is not supported by this Stage 1 extractor.';
-      actionableHint = actionableHint || 'Convert to a supported format or capture as text/notes.';
+      rootCause = rootCause || 'Input format, MIME type, or URL scheme is not applicable for this Stage 1 extractor.';
+      actionableHint = actionableHint || 'No action needed for non-applicable sources; convert or upload manually if visual/media processing is desired.';
+    }
+    // 16b. Partial metadata outcome (low-severity informational state, not an unexpected exception)
+    else if (lower.includes('partial metadata via html_meta') || lower.includes('partial metadata via ')) {
+      category = 'insufficient_content';
+      errorCode = 'PARTIAL_METADATA';
+      outcomeKind = 'partial';
+      severity = 'low';
+      retryable = false;
+      rootCause = rootCause || 'Only partial public metadata could be extracted from the target page.';
+      actionableHint = actionableHint || 'Partial metadata was preserved cleanly; configure cloud fallback keys or import full text if needed.';
     }
     // 17a. Malformed client JSON request body (auditable client rejection, not a system failure)
     else if (lower.includes('malformed json request body') || errCodeRaw === 'invalid_json' || errCodeRaw === 'INVALID_JSON_BODY') {
@@ -891,6 +907,24 @@ export function classifyStage1Error(input: Stage1ErrorEventInput): ClassifiedSta
       retryable = codeNum >= 500;
       rootCause = rootCause || (codeNum === 404 ? 'Requested resource was not found (HTTP 404).' : `Server returned HTTP ${codeNum}.`);
       actionableHint = actionableHint || (codeNum >= 500 ? 'Transient upstream failure; safe to retry with backoff.' : 'Verify URL or resource ID exists and is publicly accessible.');
+    }
+    // 22b. Never classify skipped, not_applicable, or partial outcomes as UNEXPECTED_EXCEPTION
+    else if (
+      input.outcome_kind === 'not_applicable' ||
+      input.outcome_kind === 'partial' ||
+      lower.includes('(skipped)') ||
+      lower.includes('skipped cleanly') ||
+      lower.includes('no audio/video stream') ||
+      lower.includes('no visual asset')
+    ) {
+      const isPartial = input.outcome_kind === 'partial';
+      category = input.category || (isPartial ? 'insufficient_content' : 'unsupported_format');
+      errorCode = input.error_code || (isPartial ? 'PARTIAL_OUTCOME' : 'STAGE_SKIPPED');
+      outcomeKind = isPartial ? 'partial' : 'not_applicable';
+      severity = 'low';
+      retryable = false;
+      rootCause = rootCause || redactText(errMsg, 220) || (isPartial ? 'Stage returned partial output.' : 'Stage skipped because no matching asset was present.');
+      actionableHint = actionableHint || (isPartial ? 'Partial data was preserved cleanly.' : 'No action required.');
     }
     // 23. Fallback strictly reserved for genuinely unclassified exceptions
     else {

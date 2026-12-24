@@ -39,6 +39,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 export type AppViewKey =
   | 'library'
   | 'capture'
+  | 'capture-detail'
   | 'sources'
   | 'metadata'
   | 'media-lab'
@@ -134,7 +135,7 @@ export const STAGE_SECTIONS: StageSection[] = [
       { id: 's1f', code: '1F', label: 'Web & Social Lab', path: '/web-lab', icon: Globe, views: ['web-lab'] },
       { id: 's1g', code: '1G', label: 'Repo & Doc Lab', path: '/repo-doc-lab', icon: FolderGit2, views: ['repo-doc-lab'] },
       { id: 's1h', code: '1H', label: 'Understanding Lab', path: '/understanding-lab', icon: Brain, views: ['understanding-lab'] },
-      { id: 's1i', code: '1I', label: 'Pipeline Lab', path: '/pipeline-lab', icon: Workflow, views: ['pipeline-lab'] },
+      { id: 's1i', code: '1I', label: 'Pipeline Lab', path: '/pipeline-lab', icon: Workflow, views: ['pipeline-lab', 'capture-detail'] },
       { id: 's1err', code: 'ERR', label: 'Error Observatory', path: '/error-observatory', icon: ShieldAlert, views: ['error-observatory'] },
     ],
   },
@@ -248,6 +249,7 @@ function isNavItemActive(item: NavItem, view: AppViewKey): boolean {
 
 export function getActivePageLabel(view: AppViewKey): { section: string; label: string } {
   if (view === 'detail') return { section: 'Knowledge Library', label: 'Reel Detail' };
+  if (view === 'capture-detail') return { section: 'Stage 1 · Content Ingestion', label: 'Capture Detail' };
   if (view === 'share') return { section: 'Utilities', label: 'Share Target' };
   for (const s of STAGE_SECTIONS) {
     const found = s.items?.find((it) => isNavItemActive(it, view));

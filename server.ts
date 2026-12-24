@@ -27,6 +27,7 @@ import {
 } from './server-stages.ts';
 import {
   enrichResourceMetadata,
+  validatePublicTargetUrl,
   type ResourceEnrichment,
 } from './server-resource-enrichment.ts';
 import {
@@ -61,6 +62,7 @@ import {
   type UniversalExtractionBudgets,
   type UniversalMediaResult,
 } from './server-media-adapters.ts';
+import { getCloudFallbackStatus, runCloudFallbackChain } from './server-cloud-fallback.ts';
 import {
   getVisualLabDiagnostics,
   processVisualIntelligence,
@@ -804,6 +806,62 @@ async function start() {
     next(err);
   });
 
+  app.get('/api/cloud-fallback/status', (_req, res) => {
+    const status = getCloudFallbackStatus();
+    res.json(status);
+  });
+
+  app.post('/api/cloud-fallback/verify', async (req, res) => {
+    const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    if (!rawUrl) {
+      res.status(400).json({ ok: false, error: 'Missing required "url" field.' });
+      return;
+    }
+    const urlCheck = await validatePublicTargetUrl(rawUrl);
+    if (!urlCheck.ok) {
+      res.status(400).json({ ok: false, error: urlCheck.reason });
+      return;
+    }
+    const t0 = Date.now();
+    try {
+      const result = await runCloudFallbackChain(urlCheck.url.toString(), { skipCache: true });
+      const elapsedMs = Date.now() - t0;
+      const lastErr = !result.ok
+        ? (result.attempts.find((a) => !a.ok && a.reason)?.reason || 'All providers failed')
+        : null;
+      res.json({
+        ok: result.ok,
+        status: result.status || (result.ok ? 'extracted' : 'failed'),
+        provider: result.provider,
+        title: result.title,
+        wordCount: result.wordCount,
+        hasVideo: Boolean(result.videoUrls.length > 0 || result.hlsUrl || result.mediaManifest?.hasVideo),
+        videoUrlsCount: result.videoUrls.length,
+        hasAudio: Boolean((result.audioUrls?.length || 0) > 0 || result.mediaManifest?.hasAudio),
+        audioUrlsCount: result.audioUrls?.length || 0,
+        imageCount: result.imageUrls.length,
+        error: lastErr,
+        attempts: result.attempts,
+        elapsedMs,
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        provider: null,
+        title: null,
+        wordCount: 0,
+        hasVideo: false,
+        videoUrlsCount: 0,
+        hasAudio: false,
+        audioUrlsCount: 0,
+        imageCount: 0,
+        error: err instanceof Error ? err.message.slice(0, 200) : String(err),
+        attempts: [],
+        elapsedMs: Date.now() - t0,
+      });
+    }
+  });
+
   app.get('/api/health', async (_req, res) => {
     const errors: string[] = [];
     const checkedAt = Math.floor(Date.now() / 1000);
@@ -1423,6 +1481,19 @@ async function start() {
       return;
     }
     const result = await callBridge({ op: 'get_capture', id });
+    res.status(httpStatusForBridge(result)).json(result.data);
+  });
+
+  app.get('/api/captures/:id/full', async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'Invalid capture id.', code: 'invalid_input' });
+      return;
+    }
+    const result = await callBridge<Record<string, unknown>>({
+      op: 'get_capture_full',
+      id,
+    });
     res.status(httpStatusForBridge(result)).json(result.data);
   });
 
@@ -7452,6 +7523,7 @@ async function start() {
   app.use('/media', express.static(MEDIA_DIR, { fallthrough: true, dotfiles: 'deny' }));
 
   const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(path.join(ROOT, 'dist', 'index.html'));
+  let viteServer: Awaited<ReturnType<typeof createViteServer>> | null = null;
   if (isProd) {
     const distDir = path.join(ROOT, 'dist');
     app.use(express.static(distDir));
@@ -7459,7 +7531,7 @@ async function start() {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   } else {
-    const vite = await createViteServer({
+    viteServer = await createViteServer({
       server: {
         middlewareMode: true,
         hmr: false,
@@ -7542,10 +7614,10 @@ const BaseEl = "HTMLElement" in globalThis ? globalThis.HTMLElement : class {};
 export class ErrorOverlay extends BaseEl {}
 `);
     });
-    app.use(vite.middlewares);
+    app.use(viteServer.middlewares);
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const httpServer = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Hikidashi listening on http://localhost:${PORT} (DB: ${DB_PATH}, Python: ${PYTHON_BIN})`);
     // Automatically recover any runs interrupted during a previous shutdown/crash
     void recoverStaleRuns(pipelineDeps)
@@ -7554,8 +7626,40 @@ export class ErrorOverlay extends BaseEl {}
           console.log(`[hikidashi] recovered ${res.recovered_count} stale pipeline run(s): ${res.recovered_run_ids.join(', ')}`);
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        console.error('[hikidashi] recoverStaleRuns failed:', err instanceof Error ? err.message : String(err));
+      });
   });
+
+  httpServer.on('error', (err: NodeJS.ErrnoException) => {
+    console.error(`[hikidashi] HTTP server error on port ${PORT}:`, err.code || err.message);
+    process.exit(1);
+  });
+
+  let shuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[hikidashi] received ${signal}, shutting down cleanly...`);
+    const forceTimer = setTimeout(() => process.exit(0), 4000);
+    forceTimer.unref();
+    httpServer.close(() => {
+      const done = () => {
+        clearTimeout(forceTimer);
+        process.exit(0);
+      };
+      if (viteServer) {
+        void viteServer.close().finally(done);
+      } else {
+        done();
+      }
+    });
+  };
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
 }
 
-void start();
+start().catch((err) => {
+  console.error('[hikidashi] fatal startup error:', err);
+  process.exit(1);
+});

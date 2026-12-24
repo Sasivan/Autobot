@@ -83,6 +83,29 @@ function isBlockedCaptureIp(ip: string): boolean {
   return true;
 }
 
+function stripMarkdownUrlArtifacts(raw: string): string {
+  let s = raw.trim();
+  // Full markdown link: [text](https://example.com)
+  const fullMd = /^\[[^\]]*\]\((https?:\/\/[^)\s]+)\)$/i.exec(s);
+  if (fullMd) return fullMd[1].trim();
+  // Truncated/corrupted markdown link copy-paste: https://a](https://a or https://a](https://b)
+  const splitIdx = s.indexOf('](');
+  if (splitIdx > 0 && /^https?:\/\//i.test(s)) {
+    s = s.slice(0, splitIdx).trim();
+  }
+  // Remove leading '[' or trailing unbalanced ']' / ')' / '>'
+  if (s.startsWith('[') && /^\[https?:\/\//i.test(s)) {
+    s = s.slice(1).trim();
+  }
+  s = s.replace(/\]+$/, '');
+  if (s.endsWith(')')) {
+    const opens = (s.match(/\(/g) || []).length;
+    const closes = (s.match(/\)/g) || []).length;
+    if (closes > opens) s = s.slice(0, -1).trim();
+  }
+  return s;
+}
+
 /**
  * Validates a URL for Stage 1A capture without normalizing tracking params,
  * stripping query strings, or classifying its platform/source type (those belong to 1B).
@@ -93,7 +116,7 @@ export function validateCaptureUrl(
   if (typeof rawInput !== 'string') {
     return { ok: false, error: 'URL must be a text string.', code: 'invalid_url' };
   }
-  const trimmed = rawInput.trim();
+  const trimmed = stripMarkdownUrlArtifacts(rawInput);
   if (!trimmed) {
     return { ok: false, error: 'Enter an HTTP or HTTPS URL to capture.', code: 'empty_url' };
   }

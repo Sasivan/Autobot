@@ -15,6 +15,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { CaptureView } from './components/CaptureView';
+import { CaptureDetailView } from './components/CaptureDetailView';
 import { DetailView } from './components/DetailView';
 import { MediaLabView } from './components/MediaLabView';
 import { MetadataView } from './components/MetadataView';
@@ -62,10 +63,13 @@ import {
 } from './types';
 
 function parseRoute(pathname: string): {
-  view: 'library' | 'capture' | 'sources' | 'metadata' | 'media-lab' | 'visual-lab' | 'web-lab' | 'repo-doc-lab' | 'understanding-lab' | 'pipeline-lab' | 'error-observatory' | 'discovery-lab' | 'entity-lab' | 'implicit-lab' | 'classification-lab' | 'registry-lab' | 'evidence-lab' | 'management-lab' | 'research-lab' | 'relationship-lab' | 'share' | 'detail' | 'resources' | 'stages';
+  view: 'library' | 'capture' | 'capture-detail' | 'sources' | 'metadata' | 'media-lab' | 'visual-lab' | 'web-lab' | 'repo-doc-lab' | 'understanding-lab' | 'pipeline-lab' | 'error-observatory' | 'discovery-lab' | 'entity-lab' | 'implicit-lab' | 'classification-lab' | 'registry-lab' | 'evidence-lab' | 'management-lab' | 'research-lab' | 'relationship-lab' | 'share' | 'detail' | 'resources' | 'stages';
   shortcode?: string;
   resourceId?: number;
+  captureId?: number;
 } {
+  const capDetail = pathname.match(/^\/(?:captures|capture)\/(\d+)\/?$/);
+  if (capDetail) return { view: 'capture-detail', captureId: Number(capDetail[1]) };
   if (pathname === '/capture' || pathname === '/capture/') return { view: 'capture' };
   if (
     pathname === '/sources' ||
@@ -738,10 +742,17 @@ export default function App() {
             onOpenReel={(sc) => navigate(`/item/${encodeURIComponent(sc)}`)}
             onOpenCapture={() => navigate('/capture')}
           />
+        ) : route.view === 'capture-detail' && route.captureId ? (
+          <CaptureDetailView
+            captureId={route.captureId}
+            onBack={() => navigate('/pipeline-lab')}
+            onOpenReel={(sc) => navigate(`/item/${encodeURIComponent(sc)}`)}
+          />
         ) : route.view === 'pipeline-lab' ? (
           <PipelineLabView
             onOpenReel={(sc) => navigate(`/item/${encodeURIComponent(sc)}`)}
             onOpenCapture={() => navigate('/capture')}
+            onOpenCaptureDetail={(captureId) => navigate(`/captures/${captureId}`)}
           />
         ) : route.view === 'error-observatory' ? (
           <ErrorObservatoryView />

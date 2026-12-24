@@ -5,7 +5,14 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { resolveConfinedCapturePath } from './server-capture.ts';
 import { runWhisperOnWav } from './server-processors.ts';
-import { validatePublicTargetUrl } from './server-resource-enrichment.ts';
+import { safeHttpGet, validatePublicTargetUrl } from './server-resource-enrichment.ts';
+import { extractViaApify, isCloudFallbackConfigured } from './server-cloud-fallback.ts';
+import type { DiscoveredMediaManifest } from './server-media-manifest.ts';
+
+export const YTDLP_SAFE_FORMAT_SELECTOR =
+  'best[filesize<95M][ext=mp4]/best[filesize_approx<95M][ext=mp4]/best[height<=480][ext=mp4]/best[height<=360]/worst[ext=mp4]/worst';
+export const YTDLP_ASR_AUDIO_FORMAT_SELECTOR = 'bestaudio[filesize<30M]/bestaudio/worstaudio';
+export const YTDLP_VISUAL_VIDEO_FORMAT_SELECTOR = 'best[height<=480][ext=mp4]/worst[ext=mp4]/worst';
 
 const execFileAsync = promisify(execFile);
 
@@ -24,7 +31,7 @@ const FFMPEG_TIMEOUT_MS = 60_000;
 const DIAG_CACHE_MS = 60_000;
 const USER_AGENT = 'ReelVault-MediaLab/1.0 (+https://github.com/spanthetree/hikidashi)';
 
-export type MediaAnalysisStatus = 'completed' | 'partial' | 'unavailable' | 'failed';
+export type MediaAnalysisStatus = 'completed' | 'partial' | 'skipped' | 'unavailable' | 'failed';
 export type MediaAcquisitionStatus = 'acquired' | 'reused_local' | 'unavailable' | 'failed';
 export type MediaAsrStatus = 'transcribed' | 'no_speech_detected' | 'no_audio_track' | 'skipped' | 'failed';
 
@@ -545,16 +552,24 @@ function summarizeYtDlpError(stderr: string, fallback: string): string {
 async function downloadViaYtDlp(
   rawUrl: string,
   mediaLabDir: string,
-  sourceId: number
+  sourceId: number,
+  options: {
+    extraArgs?: string[];
+    overrideUrl?: string;
+    filePrefix?: string;
+    formatSelector?: string;
+    maxFilesize?: string;
+  } = {}
 ): Promise<{ ok: true; filePath: string; relPath: string; sizeBytes: number; method: string } | { ok: false; status: 'unavailable' | 'failed'; reason: string }> {
   const ytInv = resolveYtDlpInvocation();
-  const check = await validatePublicTargetUrl(rawUrl);
+  const targetToFetch = options.overrideUrl || rawUrl;
+  const check = await validatePublicTargetUrl(targetToFetch);
   if (!check.ok) {
     return { ok: false, status: 'failed', reason: check.reason };
   }
 
   fs.mkdirSync(mediaLabDir, { recursive: true });
-  const prefix = `source_${sourceId}_ytdlp`;
+  const prefix = options.filePrefix || `source_${sourceId}_ytdlp`;
   // Clean up any stale temp files for this source prefix before running
   try {
     for (const entry of fs.readdirSync(mediaLabDir)) {
@@ -567,44 +582,79 @@ async function downloadViaYtDlp(
   }
 
   const outTemplate = path.join(mediaLabDir, `${prefix}.%(ext)s`);
-  const args = [
-    ...ytInv.prefixArgs,
-    '--no-playlist',
-    '--no-warnings',
-    '--no-progress',
-    '--socket-timeout', '20',
-    '--retries', '1',
-    '--max-filesize', '100M',
-    '-f', 'bestaudio[ext=m4a]/bestaudio/best[height<=480]/best',
-    '-o', outTemplate,
-    '--',
-    check.url.toString(),
-  ];
+  const findDownloaded = (): string | null => {
+    try {
+      for (const entry of fs.readdirSync(mediaLabDir)) {
+        if (
+          entry.startsWith(`${prefix}.`) &&
+          !entry.endsWith('.part') &&
+          !entry.endsWith('.ytdl') &&
+          !entry.endsWith('.vtt') &&
+          !entry.endsWith('.srt')
+        ) {
+          return entry;
+        }
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  };
 
-  try {
-    await execFileAsync(ytInv.command, args, { timeout: YTDLP_TIMEOUT_MS, maxBuffer: 1024 * 1024 });
-  } catch (err: any) {
-    const stderr = typeof err?.stderr === 'string' ? err.stderr : '';
-    const msg = summarizeYtDlpError(stderr, err?.message || 'yt-dlp execution failed.');
+  const formatSelector = options.formatSelector || YTDLP_ASR_AUDIO_FORMAT_SELECTOR;
+  const maxFilesize = options.maxFilesize || '30M';
+  const baseExtra = options.extraArgs || [];
+
+  const runYtDlp = async (extraArgs: string[] = []): Promise<{ ok: true } | { ok: false; stderr: string; message: string }> => {
+    const args = [
+      ...ytInv.prefixArgs,
+      '--no-playlist',
+      '--no-warnings',
+      '--no-progress',
+      '--socket-timeout', '20',
+      '--retries', '1',
+      '--max-filesize', maxFilesize,
+      '-f', formatSelector,
+      ...baseExtra,
+      ...extraArgs,
+      '-o', outTemplate,
+      '--',
+      check.url.toString(),
+    ];
+    try {
+      await execFileAsync(ytInv.command, args, { timeout: YTDLP_TIMEOUT_MS, maxBuffer: 1024 * 1024 });
+      return { ok: true };
+    } catch (err: any) {
+      return {
+        ok: false,
+        stderr: typeof err?.stderr === 'string' ? err.stderr : '',
+        message: err?.message || 'yt-dlp execution failed.',
+      };
+    }
+  };
+
+  let attempt = await runYtDlp();
+  let foundRel = attempt.ok ? findDownloaded() : null;
+  let clipped3m = false;
+
+  // Retry long streams/VODs with first 3 minutes when exceeding the audio budget
+  const hitSizeLimit =
+    (!attempt.ok && /max-filesize|file is larger|exceeds.*30|exceeds.*95|exceeds.*100/i.test(`${attempt.stderr} ${attempt.message}`)) ||
+    (attempt.ok && !foundRel);
+  if (hitSizeLimit) {
+    attempt = await runYtDlp(['--download-sections', '*0:00-3:00']);
+    foundRel = attempt.ok ? findDownloaded() : null;
+    clipped3m = Boolean(foundRel);
+  }
+
+  if (!attempt.ok && !foundRel) {
+    const msg = summarizeYtDlpError(attempt.stderr, attempt.message);
     const isUnavailable = /blocked anonymous|requires login|unavailable|private|not a bot|cookies|403|404|429/i.test(msg);
     return { ok: false, status: isUnavailable ? 'unavailable' : 'failed', reason: msg };
   }
 
-  // Locate downloaded file safely inside mediaLabDir
-  let foundRel: string | null = null;
-  try {
-    for (const entry of fs.readdirSync(mediaLabDir)) {
-      if (entry.startsWith(`${prefix}.`) && !entry.endsWith('.part') && !entry.endsWith('.ytdl')) {
-        foundRel = entry;
-        break;
-      }
-    }
-  } catch {
-    foundRel = null;
-  }
-
   if (!foundRel) {
-    return { ok: false, status: 'unavailable', reason: 'yt-dlp exited cleanly but produced no media file (format may be blocked or exceed size limit).' };
+    return { ok: false, status: 'unavailable', reason: 'yt-dlp exited cleanly but produced no audio/media file (format may be blocked or exceed size limit).' };
   }
   const finalPath = resolveConfinedMediaLabPath(mediaLabDir, foundRel);
   if (!finalPath || !fs.existsSync(finalPath)) {
@@ -614,7 +664,165 @@ async function downloadViaYtDlp(
   if (stat.size === 0) {
     return { ok: false, status: 'failed', reason: 'Downloaded media file is empty.' };
   }
-  return { ok: true, filePath: finalPath, relPath: foundRel, sizeBytes: stat.size, method: 'yt_dlp' };
+  return {
+    ok: true,
+    filePath: finalPath,
+    relPath: foundRel,
+    sizeBytes: stat.size,
+    method: clipped3m ? 'yt_dlp_audio_clip_3m' : 'yt_dlp_audio',
+  };
+}
+
+async function fetchYouTubeAutoSubtitlesText(
+  rawUrl: string,
+  mediaLabDir: string,
+  sourceId: number
+): Promise<string | null> {
+  const ytInv = resolveYtDlpInvocation();
+  const check = await validatePublicTargetUrl(rawUrl);
+  if (!check.ok) return null;
+  fs.mkdirSync(mediaLabDir, { recursive: true });
+  const prefix = `source_${sourceId}_yt_sub`;
+  const outTemplate = path.join(mediaLabDir, `${prefix}.%(ext)s`);
+  try {
+    await execFileAsync(
+      ytInv.command,
+      [
+        ...ytInv.prefixArgs,
+        '--no-playlist',
+        '--no-warnings',
+        '--no-progress',
+        '--socket-timeout', '15',
+        '--extractor-args', 'youtube:player_client=tv,mweb,web_embedded',
+        '--write-auto-sub',
+        '--sub-lang', 'en',
+        '--skip-download',
+        '-o', outTemplate,
+        '--',
+        check.url.toString(),
+      ],
+      { timeout: 30_000, maxBuffer: 512 * 1024 }
+    );
+    const subFile = fs
+      .readdirSync(mediaLabDir)
+      .find((entry) => entry.startsWith(`${prefix}.`) && (entry.endsWith('.vtt') || entry.endsWith('.srt')));
+    if (!subFile) return null;
+    const full = resolveConfinedMediaLabPath(mediaLabDir, subFile);
+    if (!full || !fs.existsSync(full)) return null;
+    const raw = fs.readFileSync(full, 'utf8');
+    const lines = raw
+      .split(/\r?\n/)
+      .map((l) => l.replace(/<[^>]+>/g, '').trim())
+      .filter((l) => l && !/^WEBVTT|^Kind:|^Language:|-->/i.test(l) && !/^\d+$/.test(l));
+    const deduped: string[] = [];
+    for (const line of lines) {
+      if (deduped[deduped.length - 1] !== line) deduped.push(line);
+    }
+    const text = deduped.join(' ').replace(/\s+/g, ' ').trim();
+    return text ? text.slice(0, 12_000) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function persistHlsStreamWithFfmpeg(
+  hlsUrl: string,
+  mediaLabDir: string,
+  sourceId: number
+): Promise<{ ok: true; filePath: string; relPath: string; sizeBytes: number; method: string } | { ok: false; status: 'unavailable' | 'failed'; reason: string }> {
+  const check = await validatePublicTargetUrl(hlsUrl);
+  if (!check.ok) return { ok: false, status: 'failed', reason: check.reason };
+  fs.mkdirSync(mediaLabDir, { recursive: true });
+  const relPath = `source_${sourceId}_hls.mp4`;
+  const finalPath = resolveConfinedMediaLabPath(mediaLabDir, relPath);
+  if (!finalPath) return { ok: false, status: 'failed', reason: 'Invalid confined HLS output path.' };
+  const tmpPath = `${finalPath}.part.mp4`;
+
+  const runFfmpeg = async (clip60: boolean): Promise<boolean> => {
+    removeIfExists(tmpPath);
+    const args = [
+      '-y', '-hide_banner', '-loglevel', 'error',
+      '-i', check.url.toString(),
+      ...(clip60 ? ['-t', '60'] : []),
+      '-c', 'copy',
+      '-bsf:a', 'aac_adtstoasc',
+      '-fs', '95M',
+      tmpPath,
+    ];
+    try {
+      await execFileAsync('ffmpeg', args, { timeout: FFMPEG_TIMEOUT_MS, maxBuffer: 512 * 1024 });
+      return fs.existsSync(tmpPath) && fs.statSync(tmpPath).size > 1024;
+    } catch {
+      return false;
+    }
+  };
+
+  let ok = await runFfmpeg(false);
+  let method = 'ffmpeg_hls';
+  if (!ok) {
+    ok = await runFfmpeg(true);
+    method = 'ffmpeg_hls_clip_60s';
+  }
+  if (!ok) {
+    removeIfExists(tmpPath);
+    return { ok: false, status: 'unavailable', reason: 'HLS stream could not be persisted via ffmpeg.' };
+  }
+  fs.renameSync(tmpPath, finalPath);
+  return { ok: true, filePath: finalPath, relPath, sizeBytes: fs.statSync(finalPath).size, method };
+}
+
+async function fetchVimeoPublicOEmbedLite(targetUrl: string): Promise<{ ok: boolean; title: string | null; author: string | null; hlsUrl: string | null; playerUrl: string | null }> {
+  try {
+    const res = await safeHttpGet(`https://vimeo.com/api/oembed.json?url=${encodeURIComponent(targetUrl)}`, 'application/json');
+    if (!res.ok || !res.body) return { ok: false, title: null, author: null, hlsUrl: null, playerUrl: null };
+    const j = JSON.parse(res.body) as Record<string, any>;
+    const htmlStr = typeof j.html === 'string' ? j.html : '';
+    const srcMatch = /src=["'](https:\/\/player\.vimeo\.com\/video\/(\d+)[^"']*)["']/i.exec(htmlStr);
+    const playerUrl = srcMatch ? `https://player.vimeo.com/video/${srcMatch[2]}` : null;
+    let hlsUrl: string | null = null;
+    if (srcMatch) {
+      const cfgRes = await safeHttpGet(`https://player.vimeo.com/video/${srcMatch[2]}/config`, 'application/json');
+      if (cfgRes.ok && cfgRes.body) {
+        try {
+          const cfg = JSON.parse(cfgRes.body) as Record<string, any>;
+          const cdns = cfg?.request?.files?.hls?.cdns || {};
+          for (const entry of Object.values(cdns) as Array<Record<string, any>>) {
+            if (typeof entry?.url === 'string' && /^https:\/\//i.test(entry.url) && /\.m3u8/i.test(entry.url)) {
+              hlsUrl = entry.url;
+              break;
+            }
+          }
+        } catch {
+          hlsUrl = null;
+        }
+      }
+    }
+    return {
+      ok: true,
+      title: typeof j.title === 'string' ? j.title.trim().slice(0, 220) : null,
+      author: typeof j.author_name === 'string' ? j.author_name.trim().slice(0, 120) : null,
+      hlsUrl,
+      playerUrl,
+    };
+  } catch {
+    return { ok: false, title: null, author: null, hlsUrl: null, playerUrl: null };
+  }
+}
+
+async function fetchYouTubePublicOEmbedLite(targetUrl: string): Promise<{ ok: boolean; title: string | null; author: string | null; thumbnailUrl: string | null }> {
+  try {
+    const res = await safeHttpGet(`https://www.youtube.com/oembed?url=${encodeURIComponent(targetUrl)}&format=json`, 'application/json');
+    if (!res.ok || !res.body) return { ok: false, title: null, author: null, thumbnailUrl: null };
+    const j = JSON.parse(res.body) as Record<string, any>;
+    return {
+      ok: true,
+      title: typeof j.title === 'string' ? j.title.trim().slice(0, 220) : null,
+      author: typeof j.author_name === 'string' ? j.author_name.trim().slice(0, 120) : null,
+      thumbnailUrl: typeof j.thumbnail_url === 'string' ? j.thumbnail_url : null,
+    };
+  } catch {
+    return { ok: false, title: null, author: null, thumbnailUrl: null };
+  }
 }
 
 function removeIfExists(filePath: string | null): void {
@@ -632,6 +840,7 @@ export async function processMediaIntelligence(
     capturesDir: string;
     mediaDir: string;
     mediaLabDir: string;
+    manifest?: DiscoveredMediaManifest | null;
     previous: PreviousMediaAnalysis | null;
     force?: boolean;
   }
@@ -640,6 +849,7 @@ export async function processMediaIntelligence(
   const checkedAt = Math.floor(startedAt / 1000);
   const stageLog: MediaStageLogEntry[] = [];
   const prev = opts.previous;
+  const manifest = opts.manifest || null;
 
   const buildPreservedFailure = (
     status: MediaAnalysisStatus,
@@ -676,15 +886,25 @@ export async function processMediaIntelligence(
     };
   };
 
-  // Validate eligibility
-  if (source.source_type !== 'video' && source.source_type !== 'audio') {
+  const platLower = (source.platform || '').toLowerCase();
+  const MIXED_SOCIAL_PLATFORMS = new Set(['threads', 'x', 'bluesky', 'reddit', 'facebook', 'linkedin', 'instagram']);
+  const isMixedSocial = MIXED_SOCIAL_PLATFORMS.has(platLower) || source.source_type === 'social_post';
+  const hasManifestMedia = Boolean(manifest && (manifest.hasVideo || manifest.hasAudio));
+  const isEligible =
+    source.source_type === 'video' ||
+    source.source_type === 'audio' ||
+    hasManifestMedia ||
+    YTDLP_PLATFORMS.has(platLower) ||
+    isMixedSocial;
+
+  if (!isEligible) {
     stageLog.push({
       stage: 'acquire',
       status: 'skipped',
       duration_ms: 0,
-      detail: `Source type "${source.source_type}" is not video/audio.`,
+      detail: `No video/audio track discovered for ${platLower || 'source'}/${source.source_type}.`,
     });
-    return buildPreservedFailure('unavailable', 'unavailable', null, `Source type "${source.source_type}" is not eligible for media processing.`);
+    return buildPreservedFailure('skipped', 'unavailable', null, 'No audio/video stream discovered (skipped).');
   }
 
   // Stage 1: Acquire media
@@ -695,6 +915,7 @@ export async function processMediaIntelligence(
   let acqStatus: MediaAcquisitionStatus = 'unavailable';
   let acqMethod: string | null = null;
   let acqError: string | null = null;
+  let fallbackLogged = false;
 
   if (source.capture_input_kind === 'file' && source.capture_stored_filename) {
     const capturePath = resolveConfinedCapturePath(opts.capturesDir, source.capture_stored_filename);
@@ -721,21 +942,37 @@ export async function processMediaIntelligence(
 
   const targetUrl = source.normalized_url || source.original_input;
   if (!acquiredPath && !acqError && source.capture_input_kind === 'url' && targetUrl) {
-    if (isDirectMediaUrl(targetUrl)) {
-      const dl = await safeDownloadDirectMedia(targetUrl, opts.mediaLabDir, source.id);
-      if (dl.ok) {
-        acquiredPath = dl.filePath;
-        storedMediaRef = dl.relPath;
-        mediaSizeBytes = dl.sizeBytes;
-        acqStatus = 'acquired';
-        acqMethod = dl.method;
-      } else {
-        acqStatus = dl.status;
-        acqMethod = 'direct_http';
-        acqError = dl.reason;
+    // 1) Try direct audio/HLS/video URLs from manifest or target URL first
+    const hlsUrls = (manifest?.videoUrls || []).filter((u) => /\.m3u8(?:[?#]|$)/i.test(u));
+    const nonHlsVideoUrls = (manifest?.videoUrls || []).filter((u) => !/\.m3u8(?:[?#]|$)/i.test(u));
+    const manifestDirectCandidates = [
+      ...(isDirectMediaUrl(targetUrl) ? [targetUrl] : []),
+      ...(manifest?.audioUrls || []),
+      ...hlsUrls,
+      ...nonHlsVideoUrls,
+    ];
+    for (const candidateUrl of manifestDirectCandidates) {
+      if (isDirectMediaUrl(candidateUrl) || /\.(?:m3u8|mpd)(?:[?#]|$)/i.test(candidateUrl)) {
+        const dl = /\.m3u8(?:[?#]|$)/i.test(candidateUrl)
+          ? await persistHlsStreamWithFfmpeg(candidateUrl, opts.mediaLabDir, source.id)
+          : await safeDownloadDirectMedia(candidateUrl, opts.mediaLabDir, source.id);
+        if (dl.ok) {
+          acquiredPath = dl.filePath;
+          storedMediaRef = dl.relPath;
+          mediaSizeBytes = dl.sizeBytes;
+          acqStatus = 'acquired';
+          acqMethod = dl.method;
+          break;
+        }
+        if (!acqError) acqError = dl.reason;
       }
-    } else if (YTDLP_PLATFORMS.has(source.platform)) {
-      const dl = await downloadViaYtDlp(targetUrl, opts.mediaLabDir, source.id);
+    }
+
+    // 2) Try yt-dlp on targetUrl (if supported) or any embedded video iframe URL from manifest
+    const embedYtDlpUrl = manifest?.videoUrls.find((u) => !isDirectMediaUrl(u) && /youtube|youtu\.be|vimeo|loom\.com|streamable\.com/i.test(u)) || null;
+    const ytDlpTarget = YTDLP_PLATFORMS.has(platLower) ? targetUrl : embedYtDlpUrl;
+    if (!acquiredPath && ytDlpTarget) {
+      const dl = await downloadViaYtDlp(ytDlpTarget, opts.mediaLabDir, source.id);
       if (dl.ok) {
         acquiredPath = dl.filePath;
         storedMediaRef = dl.relPath;
@@ -746,6 +983,174 @@ export async function processMediaIntelligence(
         acqStatus = dl.status;
         acqMethod = 'yt_dlp';
         acqError = dl.reason;
+
+        // 3) Platform-specific zero-login fallbacks
+        const plat = platLower;
+        const isAuthOrBot = /blocked anonymous|requires login|not a bot|cookies|401|403|429|login|sign in|redirect|checkpoint/i.test(dl.reason);
+        if (
+          isAuthOrBot &&
+          (plat === 'instagram' || plat === 'tiktok' || plat === 'facebook' || plat === 'threads' || plat === 'linkedin') &&
+          isCloudFallbackConfigured()
+        ) {
+          const apifyRes = await extractViaApify(targetUrl, plat);
+          const directVideoUrl = apifyRes.ok ? apifyRes.videoUrls[0] : null;
+          if (directVideoUrl) {
+            const directDl = await safeDownloadDirectMedia(directVideoUrl, opts.mediaLabDir, source.id);
+            if (directDl.ok) {
+              acquiredPath = directDl.filePath;
+              storedMediaRef = directDl.relPath;
+              mediaSizeBytes = directDl.sizeBytes;
+              acqStatus = 'acquired';
+              acqMethod = 'apify_direct_cdn';
+              acqError = null;
+              fallbackLogged = true;
+              stageLog.push({
+                stage: 'acquire',
+                status: 'ok',
+                duration_ms: Date.now() - acqT0,
+                detail: `fallback_used=apify: direct CDN download succeeded (${Math.round(directDl.sizeBytes / 1024)} KB).`,
+              });
+            }
+          }
+        } else if (plat === 'vimeo') {
+          let vTitle: string | null = null;
+          let vAuthor: string | null = null;
+          let vPlayerUrl: string | null = null;
+          try {
+            const adapters = await import('./server-media-adapters.ts');
+            const vOeAdapter = await adapters.extractVimeoPublicOEmbed(targetUrl);
+            if (vOeAdapter.ok) {
+              vTitle = vOeAdapter.title;
+              vAuthor = vOeAdapter.author;
+              vPlayerUrl = vOeAdapter.player_url;
+            }
+          } catch {
+            // fall through to lite oEmbed
+          }
+          const vOe = await fetchVimeoPublicOEmbedLite(targetUrl);
+          vTitle = vTitle || vOe.title;
+          vAuthor = vAuthor || vOe.author;
+          vPlayerUrl = vPlayerUrl || vOe.playerUrl;
+
+          if (vOe.ok && vOe.hlsUrl) {
+            const hlsDl = await persistHlsStreamWithFfmpeg(vOe.hlsUrl, opts.mediaLabDir, source.id);
+            if (hlsDl.ok) {
+              acquiredPath = hlsDl.filePath;
+              storedMediaRef = hlsDl.relPath;
+              mediaSizeBytes = hlsDl.sizeBytes;
+              acqStatus = 'acquired';
+              acqMethod = hlsDl.method;
+              acqError = null;
+              fallbackLogged = true;
+              stageLog.push({
+                stage: 'acquire',
+                status: 'ok',
+                duration_ms: Date.now() - acqT0,
+                detail: `fallback_used=vimeo_oembed+ffmpeg_hls (${Math.round(hlsDl.sizeBytes / 1024)} KB).`,
+              });
+            }
+          }
+
+          if (!acquiredPath && vPlayerUrl) {
+            const playerDl = await downloadViaYtDlp(targetUrl, opts.mediaLabDir, source.id, {
+              overrideUrl: vPlayerUrl,
+              extraArgs: ['--referer', 'https://vimeo.com/'],
+            });
+            if (playerDl.ok) {
+              acquiredPath = playerDl.filePath;
+              storedMediaRef = playerDl.relPath;
+              mediaSizeBytes = playerDl.sizeBytes;
+              acqStatus = 'acquired';
+              acqMethod = 'vimeo_player_ytdlp';
+              acqError = null;
+              fallbackLogged = true;
+              stageLog.push({
+                stage: 'acquire',
+                status: 'ok',
+                duration_ms: Date.now() - acqT0,
+                detail: `fallback_used=vimeo_player_referer (${Math.round(playerDl.sizeBytes / 1024)} KB).`,
+              });
+            }
+          }
+
+          if (!acquiredPath && (vTitle || vAuthor || vOe.ok)) {
+            acqStatus = 'unavailable';
+            acqMethod = 'vimeo_oembed';
+            acqError = `Vimeo stream unavailable anonymously; preserved oEmbed metadata ("${vTitle || 'Untitled'}" by ${vAuthor || 'unknown'}).`;
+            fallbackLogged = true;
+            stageLog.push({
+              stage: 'acquire',
+              status: 'unavailable',
+              duration_ms: Date.now() - acqT0,
+              detail: `fallback_used=vimeo_oembed: ${acqError}`,
+            });
+          }
+        } else if (plat === 'youtube' && isAuthOrBot) {
+          // Retry with alternate public YouTube player clients before degrading to captions/oEmbed
+          const retryDl = await downloadViaYtDlp(targetUrl, opts.mediaLabDir, source.id, {
+            extraArgs: ['--extractor-args', 'youtube:player_client=tv,mweb,web_embedded'],
+          });
+          if (retryDl.ok) {
+            acquiredPath = retryDl.filePath;
+            storedMediaRef = retryDl.relPath;
+            mediaSizeBytes = retryDl.sizeBytes;
+            acqStatus = 'acquired';
+            acqMethod = 'yt_dlp_alt_client';
+            acqError = null;
+            fallbackLogged = true;
+            stageLog.push({
+              stage: 'acquire',
+              status: 'ok',
+              duration_ms: Date.now() - acqT0,
+              detail: `fallback_used=youtube_alt_client (${Math.round(retryDl.sizeBytes / 1024)} KB).`,
+            });
+          } else {
+            const subText = await fetchYouTubeAutoSubtitlesText(targetUrl, opts.mediaLabDir, source.id);
+            const ytOe = await fetchYouTubePublicOEmbedLite(targetUrl);
+            if (subText || ytOe.ok) {
+              acqStatus = 'unavailable';
+              acqMethod = subText ? 'youtube_captions_oembed' : 'youtube_oembed';
+              acqError = subText
+                ? `YouTube bot challenge blocked audio stream; preserved auto-captions (${subText.length} chars) and oEmbed metadata ("${ytOe.title || 'Untitled'}" by ${ytOe.author || 'unknown'}).`
+                : `YouTube bot challenge blocked anonymous stream download; preserved oEmbed metadata ("${ytOe.title || 'Untitled'}" by ${ytOe.author || 'unknown'}).`;
+              fallbackLogged = true;
+              stageLog.push({
+                stage: 'acquire',
+                status: 'unavailable',
+                duration_ms: Date.now() - acqT0,
+                detail: `fallback_used=${acqMethod}: ${acqError}`,
+              });
+              if (subText) {
+                return {
+                  status: 'partial',
+                  acquisition_status: 'unavailable',
+                  acquisition_method: acqMethod,
+                  media_rel_path: null,
+                  audio_rel_path: null,
+                  media_size_bytes: null,
+                  audio_size_bytes: null,
+                  probe_json: null,
+                  duration_seconds: null,
+                  has_video: false,
+                  has_audio: false,
+                  width: null,
+                  height: null,
+                  transcript: subText,
+                  segments_json: [[0, 0, subText]],
+                  language: 'en',
+                  asr_model: 'youtube_auto_sub',
+                  asr_status: 'transcribed',
+                  processing_ms: Date.now() - startedAt,
+                  stage_log_json: stageLog,
+                  last_error: acqError,
+                  preserved_previous: false,
+                  processed_at: checkedAt,
+                  last_checked_at: checkedAt,
+                };
+              }
+            }
+          }
+        }
       }
     } else {
       acqStatus = 'unavailable';
@@ -754,22 +1159,40 @@ export async function processMediaIntelligence(
   }
 
   if (!acquiredPath) {
+    // 4) Clean exit: mixed social posts or non-AV URLs with genuinely no video/audio track return 'skipped'
+    const noAvTrack =
+      isMixedSocial &&
+      !hasManifestMedia &&
+      (!acqError || /no audio|no video|unsupported|no media|not eligible|no automated media downloader/i.test(acqError));
+    if (noAvTrack || (!YTDLP_PLATFORMS.has(platLower) && !hasManifestMedia && source.source_type !== 'video' && source.source_type !== 'audio')) {
+      stageLog.push({
+        stage: 'acquire',
+        status: 'skipped',
+        duration_ms: Date.now() - acqT0,
+        detail: 'No audio/video track discovered on source (skipped cleanly).',
+      });
+      return buildPreservedFailure('skipped', 'unavailable', acqMethod, 'No audio/video stream present on source (skipped).');
+    }
     const reason = acqError || 'No local or publicly accessible media stream was available.';
-    stageLog.push({
-      stage: 'acquire',
-      status: acqStatus === 'failed' ? 'failed' : 'unavailable',
-      duration_ms: Date.now() - acqT0,
-      detail: reason,
-    });
+    if (!fallbackLogged) {
+      stageLog.push({
+        stage: 'acquire',
+        status: acqStatus === 'failed' ? 'failed' : 'unavailable',
+        duration_ms: Date.now() - acqT0,
+        detail: reason,
+      });
+    }
     return buildPreservedFailure(acqStatus === 'failed' ? 'failed' : 'unavailable', acqStatus, acqMethod, reason);
   }
 
-  stageLog.push({
-    stage: 'acquire',
-    status: 'ok',
-    duration_ms: Date.now() - acqT0,
-    detail: `Acquired via ${acqMethod} (${Math.round((mediaSizeBytes || 0) / 1024)} KB).`,
-  });
+  if (!fallbackLogged) {
+    stageLog.push({
+      stage: 'acquire',
+      status: 'ok',
+      duration_ms: Date.now() - acqT0,
+      detail: `Acquired via ${acqMethod} (${Math.round((mediaSizeBytes || 0) / 1024)} KB).`,
+    });
+  }
 
   // Stage 2: FFprobe inspection
   const probeT0 = Date.now();

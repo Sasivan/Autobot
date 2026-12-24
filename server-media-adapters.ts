@@ -19,6 +19,13 @@ import {
   type SourceForWebLab,
   type WebExtractionPayload,
 } from './server-web-extractor.ts';
+import {
+  isCloudFallbackConfigured,
+  runCloudFallbackChain,
+  type CloudFallbackAttempt,
+  type CloudFallbackChainContext,
+  type CloudFallbackChainResult,
+} from './server-cloud-fallback.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -207,6 +214,9 @@ export interface UniversalMediaResult {
   last_error: string | null;
   extracted_at: number | null;
   last_checked_at: number;
+  cloudFallbackProvider?: string | null;
+  cloudFallbackCreditsEstimated?: number;
+  cloudFallbackAttempts?: CloudFallbackAttempt[];
 }
 
 export const YTDLP_UNIVERSAL_PLATFORMS = new Set([
@@ -572,6 +582,8 @@ export async function safeDownloadAttachmentAsset(
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), ASSET_DL_TIMEOUT_MS);
       try {
+        const targetHost = check.url.hostname.toLowerCase();
+        const isInstagramAsset = targetHost === 'instagram.com' || targetHost.endsWith('.instagram.com');
         const headers: Record<string, string> = {
           'User-Agent':
             'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
@@ -579,8 +591,17 @@ export async function safeDownloadAttachmentAsset(
             expectedType === 'image'
               ? 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8,*/*;q=0.5'
               : 'video/*,audio/*,*/*;q=0.6',
+          'Sec-Fetch-Dest': expectedType === 'image' ? 'image' : expectedType,
+          'Sec-Fetch-Mode': 'no-cors',
+          'Sec-Fetch-Site': isInstagramAsset ? 'same-origin' : 'cross-site',
         };
-        if (refererUrl && /^https?:\/\//i.test(refererUrl)) headers.Referer = refererUrl;
+        if (refererUrl && /^https?:\/\//i.test(refererUrl)) {
+          headers.Referer = isInstagramAsset && !refererUrl.includes('instagram.com')
+            ? 'https://www.instagram.com/'
+            : refererUrl;
+        } else if (isInstagramAsset) {
+          headers.Referer = 'https://www.instagram.com/';
+        }
         const r = await fetch(check.url.toString(), {
           method: 'GET',
           redirect: 'manual',
@@ -1858,7 +1879,7 @@ export async function inspectWithPlaywrightFallback(
   return res.data || { ok: false, error: 'Empty bridge response from playwright_inspect' };
 }
 
-function isLikelyUiNoiseImage(img: { url: string; alt?: string; width?: number | null; height?: number | null }): boolean {
+export function isLikelyUiNoiseImage(img: { url: string; alt?: string; width?: number | null; height?: number | null }): boolean {
   const low = img.url.toLowerCase();
   if (/favicon|spacer|1x1|analytics|tracking|grey-pixel/i.test(low)) return true;
   if (img.width && img.height && img.width <= 16 && img.height <= 16) return true;
@@ -2203,9 +2224,12 @@ export async function runUniversalMediaExtraction(
     mediaLabDir: string;
     downloadAssets?: boolean;
     allowPlaywrightFallback?: boolean;
+    allowCloudFallback?: boolean;
     budgets?: Partial<UniversalExtractionBudgets>;
     previousResult?: UniversalMediaResult | null;
     retrySkippedPolicy?: boolean;
+    cloudFallbackRunner?: (targetUrl: string, context: CloudFallbackChainContext) => Promise<CloudFallbackChainResult>;
+    attachmentDownloader?: typeof safeDownloadAttachmentAsset;
   }
 ): Promise<UniversalMediaResult> {
   const checkedAt = Math.floor(Date.now() / 1000);
@@ -2993,6 +3017,168 @@ export async function runUniversalMediaExtraction(
     }
   }
 
+  // Step 4.5: Tier 2 free-tier cloud fallback (ONLY when Tier 1 is blocked or empty JS shell)
+  let cloudFallbackProvider: string | null = null;
+  let cloudFallbackCreditsEstimated = 0;
+  let cloudFallbackAttempts: CloudFallbackAttempt[] = [];
+  const allowCloudFallback = deps.allowCloudFallback ?? true;
+  const hasCloudRunner = Boolean(deps.cloudFallbackRunner) || isCloudFallbackConfigured();
+  const preFallbackTextLen = (webPayload?.clean_text || '').trim().length;
+  const isTier1BlockedStatus =
+    httpStatus === 403 || httpStatus === 412 || httpStatus === 429 || httpStatus === 999;
+  const needsCloudFallback =
+    authRequired ||
+    blockedExternal ||
+    rateLimited ||
+    isTier1BlockedStatus ||
+    (preFallbackTextLen < 80 && attachments.length === 0);
+
+  if (allowCloudFallback && hasCloudRunner && needsCloudFallback) {
+    const runner = deps.cloudFallbackRunner || runCloudFallbackChain;
+    const tier1Status = authRequired
+      ? 'authentication_required'
+      : blockedExternal
+        ? 'blocked_external'
+        : rateLimited
+          ? 'rate_limited'
+          : isTier1BlockedStatus
+            ? `http_${httpStatus}`
+            : 'empty_or_js_shell';
+    const fb = await runner(targetUrl, {
+      platform,
+      tier1Status,
+      tier1Error: fatalError || webPayload?.last_error || null,
+    }).catch((err): CloudFallbackChainResult => ({
+      ok: false,
+      provider: null,
+      title: null,
+      description: null,
+      author: null,
+      siteName: null,
+      canonicalUrl: null,
+      publishedAt: null,
+      language: null,
+      text: '',
+      wordCount: 0,
+      imageUrls: [],
+      videoUrls: [],
+      product: null,
+      rawMetadata: {},
+      creditsEstimated: 0,
+      attempts: [{ provider: 'cloud_fallback', ok: false, reason: err instanceof Error ? err.message.slice(0, 180) : String(err) }],
+    }));
+
+    cloudFallbackProvider = fb.ok ? fb.provider : null;
+    cloudFallbackCreditsEstimated = fb.creditsEstimated || 0;
+    cloudFallbackAttempts = fb.attempts || [];
+
+    if (fb.ok && fb.provider) {
+      const fbLabel = `cloud_fallback:${fb.provider}`;
+      adaptersUsed.push(fbLabel);
+      if (fb.title && !mTitle) { mTitle = fb.title; metaProv.title = fbLabel; }
+      if (fb.description && !mDesc) { mDesc = fb.description; metaProv.description = fbLabel; }
+      if (fb.author && !mAuthor) { mAuthor = fb.author; metaProv.author = fbLabel; }
+      if (fb.siteName && !mSiteName) { mSiteName = fb.siteName; metaProv.site_name = fbLabel; }
+      if (fb.canonicalUrl && !mCanonical) { mCanonical = fb.canonicalUrl; metaProv.canonical_url = fbLabel; }
+      if (fb.publishedAt && !mPublished) { mPublished = fb.publishedAt; metaProv.published_at = fbLabel; }
+      if (fb.language && !mLang) { mLang = fb.language; metaProv.language = fbLabel; }
+
+      if (fb.text && fb.wordCount > (webPayload?.word_count || 0)) {
+        webPayload = {
+          ...(webPayload || {
+            status: 'partial' as const,
+            provider: fbLabel,
+            title: mTitle,
+            author: mAuthor,
+            site_name: mSiteName,
+            canonical_url: mCanonical,
+            published_at: mPublished,
+            language: mLang,
+            excerpt: null,
+            clean_text: '',
+            word_count: 0,
+            reading_time_min: 1,
+            structure_json: { headings: [], paragraph_count: 1, list_item_count: 0, code_block_count: 0, table_count: 0 },
+            links_json: [],
+            media_refs_json: [],
+            social_meta_json: null,
+            provenance_json: {},
+            http_status: httpStatus,
+            final_url: finalUrl,
+            cache_ttl_seconds: 86400,
+            cached_until: checkedAt + 86400,
+            extracted_at: checkedAt,
+            last_checked_at: checkedAt,
+            last_error: null,
+            preserved_previous: false,
+          }),
+          status: fb.wordCount >= 15 ? 'extracted' : 'partial',
+          provider: fbLabel,
+          title: mTitle || fb.title,
+          author: mAuthor || fb.author,
+          site_name: mSiteName || fb.siteName,
+          clean_text: fb.text.slice(0, 24_000),
+          excerpt: cleanText(fb.description || fb.text, 280),
+          word_count: fb.wordCount,
+          reading_time_min: Math.max(1, Math.round(fb.wordCount / 220)),
+          structure_json: {
+            ...(webPayload?.structure_json || { headings: [], paragraph_count: 1, list_item_count: 0, code_block_count: 0, table_count: 0 }),
+            ...(fb.product ? { product: fb.product as any } : {}),
+          },
+          provenance_json: {
+            ...(webPayload?.provenance_json || {}),
+            clean_text: fbLabel,
+          },
+        };
+      } else if (fb.product && webPayload) {
+        webPayload = {
+          ...webPayload,
+          structure_json: {
+            ...webPayload.structure_json,
+            product: fb.product as any,
+          },
+        };
+      }
+
+      // Two-step media rule: queue direct CDN URLs for 0-credit backend download
+      for (const vidUrl of fb.videoUrls || []) {
+        const u = sanitizeAndNormalizeUrl(vidUrl, finalUrl || targetUrl);
+        if (!u) continue;
+        addAttachment({
+          media_type: 'video',
+          mime_type: guessMimeFromUrlOrExt(u, 'video'),
+          source_url: u,
+          title_or_alt: mTitle || 'Cloud fallback video',
+          provenance: `${fbLabel}:video`,
+          download_state: 'queued',
+        });
+      }
+      for (const imgUrl of fb.imageUrls || []) {
+        const u = sanitizeAndNormalizeUrl(imgUrl, finalUrl || targetUrl);
+        if (!u) continue;
+        addAttachment({
+          media_type: 'image',
+          mime_type: guessMimeFromUrlOrExt(u, 'image'),
+          source_url: u,
+          title_or_alt: mTitle || 'Cloud fallback image',
+          provenance: `${fbLabel}:image`,
+          download_state: 'queued',
+        });
+      }
+
+      if (fb.wordCount > 0 || (fb.imageUrls?.length || 0) > 0 || (fb.videoUrls?.length || 0) > 0) {
+        authRequired = false;
+        blockedExternal = false;
+        rateLimited = false;
+        fatalError = null;
+        diag.access_classification = 'ok';
+        diag.notes.push(
+          `Recovered via Tier 2 cloud fallback (${fb.provider}, est. ${fb.creditsEstimated} credits); media queued for direct 0-credit CDN download.`
+        );
+      }
+    }
+  }
+
   // Step 5: Resumable queue processing (budgeted, deduplicated, never discards discovered items)
   const queueRes = await processAttachmentQueue(
     attachments,
@@ -3006,6 +3192,7 @@ export async function runUniversalMediaExtraction(
       retrySkippedPolicy: deps.retrySkippedPolicy,
       callBridge: deps.callBridge,
       domain: platform === 'tumblr' ? 'tumblr' : targetDomain,
+      downloader: deps.attachmentDownloader,
     }
   );
   const finalAttachments = queueRes.attachments;
@@ -3142,6 +3329,9 @@ export async function runUniversalMediaExtraction(
     last_error: finalError ? finalError.slice(0, 320) : null,
     extracted_at: statuses.overall_status === 'failed' ? null : checkedAt,
     last_checked_at: checkedAt,
+    cloudFallbackProvider,
+    cloudFallbackCreditsEstimated,
+    cloudFallbackAttempts,
   };
 }
 

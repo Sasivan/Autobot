@@ -2,6 +2,14 @@ import fs from 'node:fs';
 import { resolveConfinedCapturePath } from './server-capture.ts';
 import { classifyCaptureRecord, type CaptureLike } from './server-source-classifier.ts';
 import { extractSourceMetadata, type MetadataPayload, type SourceForMetadata } from './server-metadata-extractor.ts';
+import { didCloudFallbackRunRecently } from './server-cloud-fallback.ts';
+import {
+  buildMediaManifestFromUrls,
+  createEmptyMediaManifest,
+  mergeMediaManifests,
+  readMediaManifestFromRecord,
+  type DiscoveredMediaManifest,
+} from './server-media-manifest.ts';
 import {
   processMediaIntelligence,
   type PreviousMediaAnalysis,
@@ -73,10 +81,10 @@ export type PipelineStageStatus =
 const STAGE_TIMEOUT_MS: Record<PipelineStage, number> = {
   capture: 15_000,
   classify: 15_000,
-  metadata: 35_000,
+  metadata: 135_000,
   media: 120_000,
   visual: 120_000,
-  web: 45_000,
+  web: 135_000,
   repo_doc: 60_000,
   understanding: 90_000,
 };
@@ -94,16 +102,16 @@ export interface PipelineStageDefinition {
 export const PIPELINE_STAGES: PipelineStageDefinition[] = [
   { stage: 'capture', code: '1A', label: 'Capture Check', depends_on: [], max_retries: 1 },
   { stage: 'classify', code: '1B', label: 'Source Classify', depends_on: ['capture'], max_retries: 1 },
-  { stage: 'metadata', code: '1C', label: 'Metadata', depends_on: ['classify'], max_retries: 2 },
+  { stage: 'metadata', code: '1C', label: 'Metadata', depends_on: ['classify'], max_retries: 1 },
+  { stage: 'web', code: '1F', label: 'Web & Social', depends_on: ['metadata'], max_retries: 1 },
   { stage: 'media', code: '1D', label: 'Media / ASR', depends_on: ['classify'], max_retries: 1 },
   { stage: 'visual', code: '1E', label: 'Visual / OCR', depends_on: ['classify'], max_retries: 1 },
-  { stage: 'web', code: '1F', label: 'Web & Social', depends_on: ['classify'], max_retries: 2 },
   { stage: 'repo_doc', code: '1G', label: 'Repo & Document', depends_on: ['classify'], max_retries: 2 },
   {
     stage: 'understanding',
     code: '1H',
     label: 'Understanding',
-    depends_on: ['metadata', 'media', 'visual', 'web', 'repo_doc'],
+    depends_on: ['metadata', 'web', 'media', 'visual', 'repo_doc'],
     max_retries: 2,
   },
 ];
@@ -151,6 +159,8 @@ interface StageExecResult {
   severity?: Stage1ErrorSeverity;
   resolution_status?: Stage1ResolutionStatus;
   provider?: string | null;
+  manifest?: DiscoveredMediaManifest | null;
+  mediaAcquiredVisual?: boolean;
 }
 
 const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.avif']);
@@ -166,7 +176,9 @@ function fileExtLower(name: string | null | undefined): string {
 export function isStageApplicable(
   stage: PipelineStage,
   cap: CaptureLike & { file_ext?: string | null },
-  source: SourceInfo | null
+  source: SourceInfo | null,
+  manifest?: DiscoveredMediaManifest | null,
+  opts?: { mediaAcquiredVisual?: boolean }
 ): { applicable: boolean; reason: string } {
   if (stage === 'capture' || stage === 'classify' || stage === 'metadata' || stage === 'understanding') {
     return { applicable: true, reason: 'Applies to every captured source.' };
@@ -178,65 +190,75 @@ export function isStageApplicable(
   const plat = (source.platform || '').toLowerCase();
   const ext = (cap.file_ext || fileExtLower(cap.original_filename)).toLowerCase();
   const isLocalFile = cap.input_kind === 'file';
+  const targetUrl = (source.normalized_url || source.original_input || '').toLowerCase();
 
-  const MEDIA_VIDEO_AUDIO_PLATFORMS = new Set([
-    'youtube', 'instagram', 'facebook', 'tiktok', 'vimeo', 'dailymotion',
-    'twitch', 'soundcloud', 'bilibili', 'rumble', 'peertube',
+  const VIDEO_ONLY_PLATFORMS = new Set([
+    'youtube', 'vimeo', 'dailymotion', 'twitch', 'soundcloud', 'bilibili', 'rumble', 'peertube',
   ]);
-  const VISUAL_GALLERY_PLATFORMS = new Set([
-    'youtube', 'instagram', 'facebook', 'tiktok', 'vimeo', 'dailymotion',
-    'twitch', 'bilibili', 'rumble', 'peertube', 'flickr', 'deviantart',
-    'pixiv', 'imgur', 'pinterest', 'tumblr',
+  const VIDEO_OR_MIXED_SOCIAL_PLATFORMS = new Set([
+    'youtube', 'vimeo', 'tiktok', 'instagram', 'facebook', 'threads', 'x', 'bluesky',
+    'reddit', 'linkedin', 'dailymotion', 'twitch', 'soundcloud', 'bilibili', 'rumble', 'peertube',
   ]);
-
-  if (stage === 'media') {
-    const yes =
-      st === 'video' ||
-      st === 'audio' ||
-      MEDIA_VIDEO_AUDIO_PLATFORMS.has(plat) ||
-      (isLocalFile && AV_EXTS.has(ext));
-    return {
-      applicable: yes,
-      reason: yes ? 'Audio/video source eligible for Stage 1D.' : `Not applicable for ${plat}/${st}.`,
-    };
-  }
-
-  if (stage === 'visual') {
-    const yes =
-      st === 'video' ||
-      st === 'image' ||
-      VISUAL_GALLERY_PLATFORMS.has(plat) ||
-      (isLocalFile && (AV_EXTS.has(ext) || IMAGE_EXTS.has(ext)));
-    return {
-      applicable: yes,
-      reason: yes ? 'Visual/video/image source eligible for Stage 1E.' : `Not applicable for ${plat}/${st}.`,
-    };
-  }
+  const isPostShareOrVideoUrl =
+    st === 'social_post' ||
+    st === 'video' ||
+    st === 'audio' ||
+    /\/(?:video|videos|watch|reel|reels|shorts|post|posts|status|comments|clip|clips|share|t|p)\b/i.test(targetUrl);
 
   if (stage === 'web') {
+    const isBinaryExt = isLocalFile || AV_EXTS.has(ext) || IMAGE_EXTS.has(ext) || DOC_EXTS.has(ext);
     const yes =
       !isLocalFile &&
+      !isBinaryExt &&
       st !== 'repository' &&
       st !== 'video' &&
       st !== 'audio' &&
       st !== 'image' &&
       plat !== 'github' &&
-      !MEDIA_VIDEO_AUDIO_PLATFORMS.has(plat);
+      !VIDEO_ONLY_PLATFORMS.has(plat);
     return {
       applicable: yes,
-      reason: yes ? 'Webpage or social post eligible for Stage 1F.' : `Not applicable for ${plat}/${st}.`,
+      reason: yes ? 'Non-local webpage or social post eligible for Stage 1F.' : `Not applicable for ${plat}/${st}.`,
+    };
+  }
+
+  if (stage === 'media') {
+    const yes =
+      Boolean(manifest?.hasVideo || manifest?.hasAudio) ||
+      st === 'video' ||
+      st === 'audio' ||
+      (isLocalFile && AV_EXTS.has(ext)) ||
+      (VIDEO_OR_MIXED_SOCIAL_PLATFORMS.has(plat) && (VIDEO_ONLY_PLATFORMS.has(plat) || isPostShareOrVideoUrl));
+    return {
+      applicable: yes,
+      reason: yes ? 'Audio/video or mixed-social media candidate eligible for Stage 1D.' : `No video/audio signal for ${plat}/${st}.`,
+    };
+  }
+
+  if (stage === 'visual') {
+    const yes =
+      Boolean(opts?.mediaAcquiredVisual) ||
+      Boolean(manifest?.hasVideo || manifest?.hasImages) ||
+      st === 'video' ||
+      st === 'image' ||
+      (isLocalFile && (AV_EXTS.has(ext) || IMAGE_EXTS.has(ext))) ||
+      VIDEO_ONLY_PLATFORMS.has(plat);
+    return {
+      applicable: yes,
+      reason: yes ? 'Visual/video/image asset eligible for Stage 1E.' : `No visual asset signal for ${plat}/${st}.`,
     };
   }
 
   if (stage === 'repo_doc') {
     const yes =
+      Boolean(manifest?.hasDocument) ||
       st === 'repository' ||
       st === 'document' ||
       plat === 'github' ||
       (isLocalFile && DOC_EXTS.has(ext));
     return {
       applicable: yes,
-      reason: yes ? 'Repository or document eligible for Stage 1G.' : `Not applicable for ${plat}/${st}.`,
+      reason: yes ? 'Repository or document eligible for Stage 1G.' : `No document/repository signal for ${plat}/${st}.`,
     };
   }
 
@@ -291,7 +313,8 @@ async function executeStageOnce(
   cap: CaptureLike & { stored_filename?: string | null; file_ext?: string | null; original_url?: string | null; title?: string | null },
   source: SourceInfo | null,
   force: boolean,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  manifest?: DiscoveredMediaManifest | null
 ): Promise<StageExecResult> {
   // Stage 1A: Capture verification
   if (stage === 'capture') {
@@ -425,12 +448,28 @@ async function executeStageOnce(
     });
     if (outcome.cached) {
       const prevSt = srcRes.data.previous?.status || 'extracted';
+      const prevThumb = srcRes.data.previous?.thumbnail_url;
+      const baseCachedManifest = readMediaManifestFromRecord(
+        (srcRes.data.previous as { extra?: Record<string, unknown> } | null)?.extra?.media_manifest
+      );
+      const cachedManifest =
+        prevThumb && /^https?:\/\//i.test(prevThumb) && !baseCachedManifest.hasImages
+          ? mergeMediaManifests(baseCachedManifest, buildMediaManifestFromUrls({ imageUrls: [prevThumb] }))
+          : baseCachedManifest;
       return {
         status: prevSt === 'partial' ? 'partial' : 'cached',
         is_applicable: true,
         output_summary: `Reused cached metadata (${prevSt}${srcRes.data.previous?.provider ? ` via ${srcRes.data.previous.provider}` : ''}).`,
+        manifest: cachedManifest,
       };
     }
+    const rawMetaManifest =
+      outcome.metadata.mediaManifest || readMediaManifestFromRecord(outcome.metadata.extra?.media_manifest);
+    const metaThumb = outcome.metadata.thumbnail_url;
+    const metaManifest =
+      metaThumb && /^https?:\/\//i.test(metaThumb) && !rawMetaManifest.hasImages
+        ? mergeMediaManifests(rawMetaManifest, buildMediaManifestFromUrls({ imageUrls: [metaThumb] }))
+        : rawMetaManifest;
     const saveMeta = await deps.callBridge<{ error?: string }>({
       op: 'upsert_source_metadata',
       source_id: source.id,
@@ -443,6 +482,7 @@ async function executeStageOnce(
         output_summary: 'Database write failed while persisting Stage 1C metadata.',
         error_message: saveMeta.data?.error || 'SQLite error saving source_metadata.',
         retryable: true,
+        manifest: metaManifest,
       };
     }
     const mStatus = outcome.metadata.status;
@@ -455,12 +495,14 @@ async function executeStageOnce(
           output_summary: 'Metadata returned empty core fields (downgraded from extracted).',
           error_message: val.anomaly.root_cause,
           retryable: true,
+          manifest: metaManifest,
         };
       }
       return {
         status: 'completed',
         is_applicable: true,
         output_summary: `Extracted metadata via ${outcome.metadata.provider || 'local'}.`,
+        manifest: metaManifest,
       };
     }
     if (mStatus === 'partial') {
@@ -471,6 +513,7 @@ async function executeStageOnce(
         error_message: outcome.metadata.last_error || null,
         http_status: outcome.metadata.http_status ?? null,
         provider: outcome.metadata.provider ?? null,
+        manifest: metaManifest,
       };
     }
     return {
@@ -488,6 +531,7 @@ async function executeStageOnce(
             ? 'not_applicable'
             : undefined,
       retryable: outcome.metadata.http_status === 429 || (outcome.metadata.http_status !== null && outcome.metadata.http_status >= 500),
+      manifest: metaManifest,
     };
   }
 
@@ -506,12 +550,14 @@ async function executeStageOnce(
         status: 'cached',
         is_applicable: true,
         output_summary: `Reused Stage 1D media analysis (${prev.status}, ${prev.asr_status || 'n/a'}).`,
+        mediaAcquiredVisual: Boolean(prev.has_video || (prev.media_rel_path && !prev.has_audio)),
       };
     }
     const out = await processMediaIntelligence(srcRes.data.source, {
       capturesDir: deps.capturesDir,
       mediaDir: deps.mediaDir,
       mediaLabDir: deps.mediaLabDir,
+      manifest,
       previous: prev,
       force,
     });
@@ -525,6 +571,13 @@ async function executeStageOnce(
         retryable: true,
       };
     }
+    if (out.status === 'skipped') {
+      return {
+        status: 'skipped',
+        is_applicable: false,
+        output_summary: out.last_error || `Skipped Stage 1D for ${source.platform} (no audio/video track).`,
+      };
+    }
     const valMed = validateStage1Output('1D', out.status, out as unknown as Record<string, unknown>);
     if (!valMed.ok) {
       return {
@@ -535,12 +588,20 @@ async function executeStageOnce(
         retryable: valMed.anomaly.retryable,
       };
     }
+    if (out.status === 'unavailable' && source.source_type === 'social_post') {
+      return {
+        status: 'skipped',
+        is_applicable: false,
+        output_summary: `Skipped Stage 1D for ${source.platform} social_post (no audio/video track).`,
+      };
+    }
     return {
       status: out.status === 'completed' ? 'completed' : out.status === 'partial' ? 'partial' : out.status === 'unavailable' ? 'unavailable' : 'failed',
       is_applicable: true,
       output_summary: `Media analysis ${out.status} (${out.asr_status}, ${out.transcript ? out.transcript.length : 0} chars transcript).`,
       error_message: out.last_error || null,
       retryable: out.status === 'failed',
+      mediaAcquiredVisual: Boolean(out.has_video),
     };
   }
 
@@ -561,10 +622,23 @@ async function executeStageOnce(
         output_summary: `Reused Stage 1E visual analysis (${prev.status}, ${prev.kept_frames_count} frames).`,
       };
     }
+    let thumbnailUrl: string | null = null;
+    try {
+      const metaRes = await deps.callBridge<{ previous?: { thumbnail_url?: string | null } | null }>({
+        op: 'get_source_for_metadata',
+        source_id: source.id,
+      });
+      thumbnailUrl = metaRes.ok ? (metaRes.data?.previous?.thumbnail_url || null) : null;
+    } catch {
+      thumbnailUrl = null;
+    }
     const out = await processVisualIntelligence(srcRes.data.source, {
       capturesDir: deps.capturesDir,
       mediaDir: deps.mediaDir,
       visualLabDir: deps.visualLabDir,
+      mediaLabDir: deps.mediaLabDir,
+      thumbnailUrl,
+      manifest,
       previous: prev,
       force,
     });
@@ -576,6 +650,13 @@ async function executeStageOnce(
         output_summary: 'Database write failed while persisting Stage 1E visual analysis.',
         error_message: saveVis.data?.error || 'SQLite error saving visual_analysis.',
         retryable: true,
+      };
+    }
+    if (out.status === 'skipped') {
+      return {
+        status: 'skipped',
+        is_applicable: false,
+        output_summary: out.last_error || 'No visual asset available on post (skipped).',
       };
     }
     const valVis = validateStage1Output('1E', out.status, out as unknown as Record<string, unknown>);
@@ -614,12 +695,18 @@ async function executeStageOnce(
     });
     if (outcome.cached) {
       const prevSt = srcRes.data.previous?.status || 'extracted';
+      const cachedWebManifest = readMediaManifestFromRecord(
+        (srcRes.data.previous as { structure_json?: Record<string, unknown> } | null)?.structure_json?.media_manifest
+      );
       return {
         status: prevSt === 'partial' ? 'partial' : 'cached',
         is_applicable: true,
         output_summary: `Reused cached web extraction (${prevSt}, ${srcRes.data.previous?.word_count || 0} words).`,
+        manifest: cachedWebManifest,
       };
     }
+    const webManifest =
+      outcome.payload.mediaManifest || readMediaManifestFromRecord(outcome.payload.structure_json?.media_manifest);
     const saveWeb = await deps.callBridge<{ error?: string }>({ op: 'upsert_web_extraction', source_id: source.id, ...outcome.payload });
     if (!saveWeb.ok) {
       return {
@@ -628,6 +715,7 @@ async function executeStageOnce(
         output_summary: 'Database write failed while persisting Stage 1F web extraction.',
         error_message: saveWeb.data?.error || 'SQLite error saving web_extractions.',
         retryable: true,
+        manifest: webManifest,
       };
     }
     const st = outcome.payload.status;
@@ -639,6 +727,7 @@ async function executeStageOnce(
         output_summary: 'Web extraction returned empty text (downgraded from extracted).',
         error_message: valWeb.anomaly.root_cause,
         retryable: true,
+        manifest: webManifest,
       };
     }
     return {
@@ -669,7 +758,10 @@ async function executeStageOnce(
           : outcome.payload.http_status === 404
             ? 'not_applicable'
             : undefined,
-      retryable: st === 'failed' || outcome.payload.http_status === 429 || (outcome.payload.http_status !== null && outcome.payload.http_status >= 500),
+      retryable:
+        !outcome.payload.provider?.startsWith('cloud_fallback:') &&
+        (st === 'failed' || outcome.payload.http_status === 429 || (outcome.payload.http_status !== null && outcome.payload.http_status >= 500)),
+      manifest: webManifest,
     };
   }
 
@@ -859,6 +951,10 @@ async function executeStagesForRun(
   let skippedCount = 0;
   let failedCount = 0;
   let lastError: string | null = null;
+  let manifest1C: DiscoveredMediaManifest = createEmptyMediaManifest();
+  let manifest1F: DiscoveredMediaManifest = createEmptyMediaManifest();
+  let effectiveManifest: DiscoveredMediaManifest = createEmptyMediaManifest();
+  let mediaAcquiredVisual = false;
 
   const runController = registerRunAbortController(runId);
   let cancelled = false;
@@ -955,8 +1051,9 @@ async function executeStagesForRun(
         continue;
       }
 
-      // Check stage applicability
-      const app = isStageApplicable(s, cap, source);
+      // Check stage applicability using merged 1C + 1F effectiveManifest
+      effectiveManifest = mergeMediaManifests(manifest1C, manifest1F);
+      const app = isStageApplicable(s, cap, source, effectiveManifest, { mediaAcquiredVisual });
       if (!app.applicable) {
         stageStatusMap[s] = 'skipped';
         skippedCount += 1;
@@ -1039,19 +1136,25 @@ async function executeStagesForRun(
 
         try {
           finalRes = await withTimeoutAndAbort(
-            (stageSignal) => executeStageOnce(deps, s, cap, source, options.force, stageSignal),
+            (stageSignal) => executeStageOnce(deps, s, cap, source, options.force, stageSignal, effectiveManifest),
             STAGE_TIMEOUT_MS[s],
             runController.signal
           );
         } catch (err) {
           const isAbort = err instanceof Error && err.name === 'AbortError' && runController.signal.aborted;
           const msg = err instanceof Error ? err.message : String(err);
+          const isTimeout = /timed out|timeout|aborted/i.test(msg);
+          const stageTargetUrl = source?.normalized_url || source?.original_input || '';
+          const alreadyRanFallback =
+            (s === 'metadata' || s === 'web') &&
+            Boolean(stageTargetUrl) &&
+            didCloudFallbackRunRecently(stageTargetUrl);
           finalRes = {
             status: isAbort ? 'cancelled' : 'failed',
             is_applicable: true,
             output_summary: isAbort ? 'Stage cancelled by user.' : `Stage threw error: ${msg.slice(0, 140)}`,
             error_message: msg.slice(0, 280),
-            retryable: !isAbort,
+            retryable: !isAbort && !(alreadyRanFallback && isTimeout),
           };
           const rec = await recordStage1Error(deps.callBridge, {
             stage: def.code as Stage1Code,
@@ -1102,6 +1205,15 @@ async function executeStagesForRun(
       const res = finalRes!;
       const durationMs = Date.now() - stT0;
       stageStatusMap[s] = res.status;
+      if (s === 'metadata' && res.manifest) {
+        manifest1C = res.manifest;
+        effectiveManifest = mergeMediaManifests(manifest1C, manifest1F);
+      } else if (s === 'web' && res.manifest) {
+        manifest1F = res.manifest;
+        effectiveManifest = mergeMediaManifests(manifest1C, manifest1F);
+      } else if (s === 'media' && res.mediaAcquiredVisual) {
+        mediaAcquiredVisual = true;
+      }
 
       // Record auto-recovery if an earlier attempt logged an error and a retry succeeded
       if (loggedErrId !== null) {
@@ -1233,10 +1345,13 @@ async function executeStagesForRun(
     clearRunAbortController(runId);
     releaseCaptureLock(captureId, runId);
 
+    const understandingCompleted =
+      stageStatusMap.understanding === 'completed' || stageStatusMap.understanding === 'cached';
     let runStatus: PipelineRunStatus = 'completed';
     if (cancelled) runStatus = 'cancelled';
     else if (hardFailed || failedCount > 0) runStatus = 'failed';
     else if (blockedCount > 0) runStatus = 'blocked';
+    else if (understandingCompleted) runStatus = 'completed';
     else if (partialCount > 0) runStatus = 'partial';
 
     const totalDurationMs = Date.now() - runT0;
@@ -1280,7 +1395,7 @@ export async function runUnifiedPipeline(
   const force = Boolean(options.force);
   const idemKey = (options.idempotencyKey || '').trim() || null;
 
-  // Idempotency check: explicit idempotency key always deduplicates; otherwise reuse completed/partial run when !force
+  // Idempotency check: explicit idempotency key deduplicates; otherwise only reuse a completed prior run
   if (idemKey) {
     const prev = await deps.callBridge<{ found?: boolean; run?: Record<string, unknown> | null }>({
       op: 'find_idempotent_pipeline_run',
@@ -1294,7 +1409,7 @@ export async function runUnifiedPipeline(
       op: 'find_idempotent_pipeline_run',
       capture_id: captureId,
     });
-    if (prev.ok && prev.data.found && prev.data.run) {
+    if (prev.ok && prev.data.found && prev.data.run && prev.data.run.status === 'completed') {
       return { ok: true, idempotent_hit: true, run: prev.data.run };
     }
   }

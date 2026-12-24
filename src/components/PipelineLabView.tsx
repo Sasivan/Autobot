@@ -30,6 +30,7 @@ import type {
 interface Props {
   onOpenReel: (shortcode: string) => void;
   onOpenCapture: () => void;
+  onOpenCaptureDetail: (captureId: number) => void;
 }
 
 type InspectorTab = 'stages' | 'events' | 'details';
@@ -103,7 +104,7 @@ function safeHttpUrl(raw: string | null | undefined): string | null {
   }
 }
 
-export const PipelineLabView: React.FC<Props> = ({ onOpenReel, onOpenCapture }) => {
+export const PipelineLabView: React.FC<Props> = ({ onOpenReel, onOpenCapture, onOpenCaptureDetail }) => {
   const [runs, setRuns] = useState<PipelineRunRecord[]>([]);
   const [captures, setCaptures] = useState<PipelineCaptureMatrixItem[]>([]);
   const [stageDefs, setStageDefs] = useState<PipelineStageDefinition[]>(DEFAULT_STAGE_DEFS);
@@ -477,7 +478,7 @@ export const PipelineLabView: React.FC<Props> = ({ onOpenReel, onOpenCapture }) 
               Capture Pipeline Matrix ({captures.length})
             </h2>
             <p className="text-[11px] text-[#847d73]">
-              Live stage state across existing Stages 1A–1H records. Click Run to reuse cached results idempotently, or Inspect to open the latest pipeline run.
+              Live stage state across existing Stages 1A–1H records. Click any row to open its full page with all info and data, Run to reuse cached results idempotently, or the run badge to inspect.
             </p>
           </div>
           <button
@@ -507,11 +508,25 @@ export const PipelineLabView: React.FC<Props> = ({ onOpenReel, onOpenCapture }) 
               {captures.map((cap) => {
                 const isBusy = busyCaptureId === cap.capture_id;
                 return (
-                  <tr key={cap.capture_id} className="hover:bg-[#1d1b18]/60">
-                    <td className="max-w-[230px] px-3 py-2">
+                  <tr
+                    key={cap.capture_id}
+                    onClick={() => onOpenCaptureDetail(cap.capture_id)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onOpenCaptureDetail(cap.capture_id);
+                      }
+                    }}
+                    className="group cursor-pointer transition-colors hover:bg-[#24211d]"
+                    title={`Open full page for Capture #${cap.capture_id}`}
+                  >
+                    <td className="max-w-[240px] px-3 py-2">
                       <div className="flex items-center gap-1.5 truncate text-[#f4f1ec]">
                         <span className="font-mono text-[#847d73]">#{cap.capture_id}</span>
-                        <span className="truncate font-medium">{cap.title}</span>
+                        <span className="truncate font-medium group-hover:text-[#e87a3d]">{cap.title}</span>
+                        <ArrowRight className="h-3 w-3 shrink-0 text-[#6c655c] opacity-0 transition group-hover:text-[#e87a3d] group-hover:opacity-100" />
                       </div>
                       <div className="truncate text-[10px] text-[#847d73]">
                         {cap.platform || cap.input_kind} · {cap.source_type || 'unclassified'}
@@ -538,7 +553,7 @@ export const PipelineLabView: React.FC<Props> = ({ onOpenReel, onOpenCapture }) 
                         </td>
                       );
                     })}
-                    <td className="px-3 py-2 font-mono tabular-nums">
+                    <td className="px-3 py-2 font-mono tabular-nums" onClick={(e) => e.stopPropagation()}>
                       {cap.latest_run_id ? (
                         <button
                           type="button"
@@ -551,8 +566,17 @@ export const PipelineLabView: React.FC<Props> = ({ onOpenReel, onOpenCapture }) 
                         <span className="text-[10px] text-[#847d73]">never run</span>
                       )}
                     </td>
-                    <td className="px-3 py-2 text-right">
+                    <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onOpenCaptureDetail(cap.capture_id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#332f29] bg-[#1d1b18] px-2 py-1 text-[10px] text-[#b9b2a7] hover:border-[#e87a3d] hover:text-[#f4f1ec]"
+                          title="Open full page with all info and data"
+                        >
+                          <ArrowRight className="h-3 w-3" />
+                          Open
+                        </button>
                         <button
                           type="button"
                           disabled={isBusy || busyBatch}
@@ -683,7 +707,17 @@ export const PipelineLabView: React.FC<Props> = ({ onOpenReel, onOpenCapture }) 
                           </span>
                         </div>
                         <h3 className="mt-1.5 truncate text-sm font-semibold text-[#f4f1ec]">
-                          {run.capture_title || run.capture_original_filename || run.capture_original_url || `Capture #${run.capture_id}`}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenCaptureDetail(run.capture_id);
+                            }}
+                            className="max-w-full truncate text-left hover:text-[#e87a3d]"
+                            title={`Open full page for Capture #${run.capture_id}`}
+                          >
+                            {run.capture_title || run.capture_original_filename || run.capture_original_url || `Capture #${run.capture_id}`}
+                          </button>
                         </h3>
                       </div>
                       <span className="shrink-0 font-mono text-[11px] tabular-nums text-[#847d73]">
@@ -762,6 +796,14 @@ export const PipelineLabView: React.FC<Props> = ({ onOpenReel, onOpenCapture }) 
                   >
                     {busyRetryKey === `${selectedRun.id}:all` ? <Loader2 className="h-3 w-3 animate-spin" /> : <RotateCcw className="h-3 w-3" />}
                     Retry / Resume
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenCaptureDetail(selectedRun.capture_id)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#e87a3d]/60 bg-[#e87a3d]/10 px-2.5 py-1.5 text-[11px] font-medium text-[#e87a3d] hover:bg-[#e87a3d]/20"
+                  >
+                    <Layers className="h-3 w-3" />
+                    Open Full Page
                   </button>
                   {selectedUrl && (
                     <a

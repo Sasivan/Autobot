@@ -4,9 +4,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { resolveConfinedCapturePath } from './server-capture.ts';
-import { probeMediaFile, resolveYtDlpBinary, type MediaProbeInfo } from './server-media-lab.ts';
+import {
+  persistHlsStreamWithFfmpeg,
+  probeMediaFile,
+  resolveYtDlpInvocation,
+  YTDLP_VISUAL_VIDEO_FORMAT_SELECTOR,
+  type MediaProbeInfo,
+} from './server-media-lab.ts';
 import { runOcrOnFile } from './server-processors.ts';
 import { validatePublicTargetUrl } from './server-resource-enrichment.ts';
+import type { DiscoveredMediaManifest } from './server-media-manifest.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -30,7 +37,7 @@ const MIN_TIMESTAMP_GAP_MS = 400;
 const DIAG_CACHE_MS = 60_000;
 const USER_AGENT = 'ReelVault-VisualLab/1.0 (+https://github.com/spanthetree/hikidashi)';
 
-export type VisualAnalysisStatus = 'completed' | 'partial' | 'unavailable' | 'failed';
+export type VisualAnalysisStatus = 'completed' | 'partial' | 'skipped' | 'unavailable' | 'failed';
 export type VisualAcquisitionStatus = 'acquired' | 'reused_local' | 'unavailable' | 'failed';
 export type FrameSampleReason = 'scene_change' | 'uniform' | 'image_source';
 export type FrameKind = 'blank_or_solid' | 'text_heavy' | 'text_overlay' | 'visual_scene';
@@ -211,11 +218,11 @@ let diagCache: { data: VisualLabDiagnostics; expiresAt: number } | null = null;
 
 export async function getVisualLabDiagnostics(visualLabDir: string, force = false): Promise<VisualLabDiagnostics> {
   if (!force && diagCache && Date.now() < diagCache.expiresAt) return diagCache.data;
-  const localYtDlp = resolveYtDlpBinary();
+  const ytInv = resolveYtDlpInvocation();
   const [ffmpeg, ffprobe, ytDlp] = await Promise.all([
     probeBinary('ffmpeg', ['-version']),
     probeBinary('ffprobe', ['-version']),
-    localYtDlp ? probeBinary(localYtDlp, ['--version']) : probeBinary('yt-dlp', ['--version']),
+    probeBinary(ytInv.command, [...ytInv.prefixArgs, '--version']),
   ]);
   const tessVersion = readTesseractPkgVersion();
   const langCached = fs.existsSync(path.join(TESS_CACHE_DIR, 'eng.traineddata'));
@@ -372,53 +379,101 @@ async function downloadVideoViaYtDlp(
   visualLabDir: string,
   sourceId: number
 ): Promise<{ ok: true; filePath: string; relPath: string; method: string } | { ok: false; status: 'unavailable' | 'failed'; reason: string }> {
-  const bin = resolveYtDlpBinary() || 'yt-dlp';
+  const ytInv = resolveYtDlpInvocation();
   const check = await validatePublicTargetUrl(rawUrl);
   if (!check.ok) return { ok: false, status: 'failed', reason: check.reason };
 
   fs.mkdirSync(visualLabDir, { recursive: true });
   const prefix = `source_${sourceId}_video`;
-  // Reuse already-downloaded video inside visual_lab if non-empty
-  for (const entry of fs.readdirSync(visualLabDir)) {
-    if (entry.startsWith(`${prefix}.`) && !entry.endsWith('.part') && !entry.endsWith('.ytdl')) {
-      const existing = resolveConfinedVisualLabPath(visualLabDir, entry);
-      if (existing && fs.existsSync(existing) && fs.statSync(existing).size > 1024) {
-        return { ok: true, filePath: existing, relPath: entry, method: 'yt_dlp_cached' };
+  const findExisting = (): string | null => {
+    try {
+      for (const entry of fs.readdirSync(visualLabDir)) {
+        if (entry.startsWith(`${prefix}.`) && !entry.endsWith('.part') && !entry.endsWith('.ytdl')) {
+          const existing = resolveConfinedVisualLabPath(visualLabDir, entry);
+          if (existing && fs.existsSync(existing) && fs.statSync(existing).size > 1024) {
+            return entry;
+          }
+        }
       }
+    } catch {
+      return null;
     }
+    return null;
+  };
+
+  // Reuse already-downloaded video inside visual_lab if non-empty
+  const cachedRel = findExisting();
+  if (cachedRel) {
+    const existing = resolveConfinedVisualLabPath(visualLabDir, cachedRel);
+    if (existing) return { ok: true, filePath: existing, relPath: cachedRel, method: 'yt_dlp_cached' };
   }
 
   const outTemplate = path.join(visualLabDir, `${prefix}.%(ext)s`);
-  const args = [
-    '--no-playlist',
-    '--no-warnings',
-    '--no-progress',
-    '--socket-timeout', '20',
-    '--retries', '1',
-    '--max-filesize', '100M',
-    // Video-only mp4 <=720p is smallest & fastest for frame sampling + OCR
-    '-f', 'best[height<=720][ext=mp4]/bestvideo[height<=720][ext=mp4]/bestvideo[height<=480]/best[height<=720]/best',
-    '-o', outTemplate,
-    '--',
-    check.url.toString(),
-  ];
+  const runYtDlp = async (extraArgs: string[] = []): Promise<{ ok: true } | { ok: false; stderr: string; message: string }> => {
+    const args = [
+      ...ytInv.prefixArgs,
+      '--no-playlist',
+      '--no-warnings',
+      '--no-progress',
+      '--socket-timeout', '20',
+      '--retries', '1',
+      '--max-filesize', '95M',
+      '--download-sections', '*0:00-1:00',
+      '-f', YTDLP_VISUAL_VIDEO_FORMAT_SELECTOR,
+      ...extraArgs,
+      '-o', outTemplate,
+      '--',
+      check.url.toString(),
+    ];
+    try {
+      await execFileAsync(ytInv.command, args, { timeout: YTDLP_TIMEOUT_MS, maxBuffer: 1024 * 1024 });
+      return { ok: true };
+    } catch (err: any) {
+      return {
+        ok: false,
+        stderr: typeof err?.stderr === 'string' ? err.stderr : '',
+        message: err?.message || 'yt-dlp video fetch failed.',
+      };
+    }
+  };
 
-  try {
-    await execFileAsync(bin, args, { timeout: YTDLP_TIMEOUT_MS, maxBuffer: 1024 * 1024 });
-  } catch (err: any) {
-    const stderr = typeof err?.stderr === 'string' ? err.stderr : '';
-    const msg = summarizeYtDlpError(stderr, err?.message || 'yt-dlp video fetch failed.');
+  let attempt = await runYtDlp();
+  let foundRel = attempt.ok ? findExisting() : null;
+
+  if (!attempt.ok && !foundRel && /download-sections|ffmpeg|section/i.test(`${attempt.stderr} ${attempt.message}`)) {
+    // Fallback without section flag if a short/non-seekable clip rejects --download-sections
+    const fallbackArgs = [
+      ...ytInv.prefixArgs,
+      '--no-playlist',
+      '--no-warnings',
+      '--no-progress',
+      '--socket-timeout', '20',
+      '--retries', '1',
+      '--max-filesize', '95M',
+      '-f', YTDLP_VISUAL_VIDEO_FORMAT_SELECTOR,
+      '-o', outTemplate,
+      '--',
+      check.url.toString(),
+    ];
+    try {
+      await execFileAsync(ytInv.command, fallbackArgs, { timeout: YTDLP_TIMEOUT_MS, maxBuffer: 1024 * 1024 });
+      attempt = { ok: true };
+      foundRel = findExisting();
+    } catch (err: any) {
+      attempt = {
+        ok: false,
+        stderr: typeof err?.stderr === 'string' ? err.stderr : '',
+        message: err?.message || 'yt-dlp video fetch failed.',
+      };
+    }
+  }
+
+  if (!attempt.ok && !foundRel) {
+    const msg = summarizeYtDlpError(attempt.stderr, attempt.message);
     const isUnavail = /blocked anonymous|requires login|unavailable|private|not a bot|cookies|403|404|429/i.test(msg);
     return { ok: false, status: isUnavail ? 'unavailable' : 'failed', reason: msg };
   }
 
-  let foundRel: string | null = null;
-  for (const entry of fs.readdirSync(visualLabDir)) {
-    if (entry.startsWith(`${prefix}.`) && !entry.endsWith('.part') && !entry.endsWith('.ytdl')) {
-      foundRel = entry;
-      break;
-    }
-  }
   if (!foundRel) {
     return { ok: false, status: 'unavailable', reason: 'yt-dlp produced no video file (format may be blocked or exceed size limit).' };
   }
@@ -426,7 +481,7 @@ async function downloadVideoViaYtDlp(
   if (!finalPath || !fs.existsSync(finalPath) || fs.statSync(finalPath).size === 0) {
     return { ok: false, status: 'failed', reason: 'Downloaded video file is missing or empty.' };
   }
-  return { ok: true, filePath: finalPath, relPath: foundRel, method: 'yt_dlp_video' };
+  return { ok: true, filePath: finalPath, relPath: foundRel, method: 'yt_dlp_clip_60s' };
 }
 
 async function readRawPipe(framePath: string, filter: string, expectedBytes: number): Promise<Buffer | null> {
@@ -685,12 +740,85 @@ async function extractVideoCandidates(
   return { candidates, sceneChanges };
 }
 
+function findReusableMediaLabAsset(
+  mediaLabDir: string | undefined,
+  sourceId: number,
+  preferImage: boolean
+): { filePath: string; relPath: string; isImageAsset: boolean } | null {
+  if (!mediaLabDir || !fs.existsSync(mediaLabDir)) return null;
+  const cleanBase = path.resolve(mediaLabDir);
+
+  const checkDirectFiles = (wantImage: boolean) => {
+    const prefixes = [
+      `source_${sourceId}_ytdlp.`,
+      `source_${sourceId}_media.`,
+      `source_${sourceId}_hls.`,
+      `source_${sourceId}_apify.`,
+    ];
+    try {
+      for (const entry of fs.readdirSync(cleanBase)) {
+        if (entry.endsWith('.part') || entry.endsWith('.ytdl') || entry.endsWith('.wav')) continue;
+        if (!prefixes.some((p) => entry.startsWith(p))) continue;
+        const ext = path.extname(entry).toLowerCase();
+        const isImg = DIRECT_IMAGE_EXTS.has(ext);
+        const isVid = DIRECT_VIDEO_EXTS.has(ext);
+        if (wantImage && !isImg) continue;
+        if (!wantImage && !isVid) continue;
+        const full = resolveConfinedSubPath(cleanBase, entry);
+        if (full && fs.existsSync(full) && fs.statSync(full).size > 1024) {
+          return { filePath: full, relPath: `media_lab:${entry}`, isImageAsset: isImg };
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  };
+
+  const checkAttachments = (wantImage: boolean) => {
+    const attachDir = path.join(cleanBase, 'attachments', `source_${sourceId}`);
+    if (!fs.existsSync(attachDir)) return null;
+    try {
+      const entries = fs.readdirSync(attachDir).sort();
+      for (const entry of entries) {
+        if (entry.endsWith('.part') || entry.endsWith('.ytdl')) continue;
+        const ext = path.extname(entry).toLowerCase();
+        const isImg = DIRECT_IMAGE_EXTS.has(ext);
+        const isVid = DIRECT_VIDEO_EXTS.has(ext);
+        if (wantImage && !isImg) continue;
+        if (!wantImage && !isVid) continue;
+        const rel = path.join('attachments', `source_${sourceId}`, entry);
+        const full = resolveConfinedSubPath(cleanBase, rel);
+        if (full && fs.existsSync(full) && fs.statSync(full).size > 256) {
+          return { filePath: full, relPath: `media_lab:${rel}`, isImageAsset: isImg };
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  };
+
+  if (preferImage) {
+    return checkAttachments(true) || checkDirectFiles(true) || checkDirectFiles(false) || checkAttachments(false);
+  }
+  return checkDirectFiles(false) || checkAttachments(false) || checkAttachments(true) || checkDirectFiles(true);
+}
+
+const IMAGE_GALLERY_PLATFORMS = new Set([
+  'flickr', 'deviantart', 'pixiv', 'imgur', 'pinterest', 'tumblr',
+  'facebook', 'instagram', 'threads', 'x', 'bluesky',
+]);
+
 export async function processVisualIntelligence(
   source: SourceForVisualLab,
   opts: {
     capturesDir: string;
     mediaDir: string;
     visualLabDir: string;
+    mediaLabDir?: string;
+    thumbnailUrl?: string | null;
+    manifest?: DiscoveredMediaManifest | null;
     previous: PreviousVisualAnalysis | null;
     force?: boolean;
   }
@@ -699,6 +827,7 @@ export async function processVisualIntelligence(
   const checkedAt = Math.floor(startedAt / 1000);
   const stageLog: VisualStageLogEntry[] = [];
   const prev = opts.previous;
+  const manifest = opts.manifest || null;
   const emptySummary: VisualAnalysisSummaryMeta = {
     avg_brightness: null,
     avg_sharpness: null,
@@ -743,26 +872,27 @@ export async function processVisualIntelligence(
     };
   };
 
-  if (source.source_type !== 'video' && source.source_type !== 'image') {
-    stageLog.push({
-      stage: 'acquire',
-      status: 'skipped',
-      duration_ms: 0,
-      detail: `Source type "${source.source_type}" is not video/image.`,
-    });
-    return buildPreservedFailure('unavailable', 'unavailable', null, `Source type "${source.source_type}" is not eligible for visual analysis.`);
-  }
+  const platLower = (source.platform || '').toLowerCase();
+  const hasManifestVideo = Boolean(manifest?.hasVideo || (manifest?.videoUrls && manifest.videoUrls.length > 0));
+  const hasManifestImages = Boolean(manifest?.hasImages || (manifest?.imageUrls && manifest.imageUrls.length > 0) || opts.thumbnailUrl);
+  const isGalleryOrSocial =
+    source.source_type === 'social_post' ||
+    source.source_type === 'social_profile' ||
+    IMAGE_GALLERY_PLATFORMS.has(platLower);
 
-  const isImage = source.source_type === 'image';
+  let isImage =
+    source.source_type === 'image' ||
+    (!hasManifestVideo && source.source_type !== 'video' && (hasManifestImages || isGalleryOrSocial));
   fs.mkdirSync(opts.visualLabDir, { recursive: true });
 
-  // Stage 1: Acquire video or image source
+  // Stage 1: Acquire video or image(s)
   const acqT0 = Date.now();
   let acquiredPath: string | null = null;
   let storedMediaRef: string | null = null;
   let acqStatus: VisualAcquisitionStatus = 'unavailable';
   let acqMethod: string | null = null;
   let acqError: string | null = null;
+  const acquiredImagePaths: string[] = [];
 
   if (source.capture_input_kind === 'file' && source.capture_stored_filename) {
     const capPath = resolveConfinedCapturePath(opts.capturesDir, source.capture_stored_filename);
@@ -784,72 +914,141 @@ export async function processVisualIntelligence(
     }
   }
 
-  const targetUrl = source.normalized_url || source.original_input;
-  if (!acquiredPath && !acqError && source.capture_input_kind === 'url' && targetUrl) {
-    const ext = getUrlExt(targetUrl);
-    if (isImage) {
-      if (DIRECT_IMAGE_EXTS.has(ext) || source.platform === 'web') {
-        const dl = await safeDownloadDirectVisual(targetUrl, opts.visualLabDir, source.id, 'image');
-        if (dl.ok) {
-          acquiredPath = dl.filePath;
-          storedMediaRef = dl.relPath;
-          acqStatus = 'acquired';
-          acqMethod = dl.method;
-        } else {
-          acqStatus = dl.status;
-          acqMethod = 'direct_http';
-          acqError = dl.reason;
+  // 1) Reuse persisted Stage 1D video or media_lab image attachments (ignore audio-only MP4s such as DASH_AUDIO)
+  if (!acquiredPath && opts.mediaLabDir) {
+    const reused = findReusableMediaLabAsset(opts.mediaLabDir, source.id, isImage);
+    if (reused) {
+      let usable = reused.isImageAsset;
+      if (!usable) {
+        try {
+          const reusedProbe = await probeMediaFile(reused.filePath);
+          usable = Boolean(reusedProbe.has_video);
+        } catch {
+          usable = false;
         }
-      } else {
-        acqError = 'Unsupported image URL source; upload local image via Stage 1A Capture.';
       }
-    } else {
-      if (DIRECT_VIDEO_EXTS.has(ext)) {
-        const dl = await safeDownloadDirectVisual(targetUrl, opts.visualLabDir, source.id, 'video');
-        if (dl.ok) {
-          acquiredPath = dl.filePath;
-          storedMediaRef = dl.relPath;
-          acqStatus = 'acquired';
-          acqMethod = dl.method;
-        } else {
-          acqStatus = dl.status;
-          acqMethod = 'direct_http';
-          acqError = dl.reason;
-        }
-      } else if (YTDLP_PLATFORMS.has(source.platform)) {
-        const dl = await downloadVideoViaYtDlp(targetUrl, opts.visualLabDir, source.id);
-        if (dl.ok) {
-          acquiredPath = dl.filePath;
-          storedMediaRef = dl.relPath;
-          acqStatus = 'acquired';
-          acqMethod = dl.method;
-        } else {
-          acqStatus = dl.status;
-          acqMethod = 'yt_dlp_video';
-          acqError = dl.reason;
-        }
-      } else {
-        acqError = `No automated video downloader for platform "${source.platform}". Upload local video via Stage 1A Capture.`;
+      if (usable) {
+        acquiredPath = reused.filePath;
+        storedMediaRef = reused.relPath;
+        isImage = reused.isImageAsset;
+        acqStatus = 'reused_local';
+        acqMethod = 'reused_media_lab';
       }
     }
   }
 
+  const targetUrl = source.normalized_url || source.original_input;
+  if (!acquiredPath && !acqError && source.capture_input_kind === 'url' && targetUrl) {
+    const ext = getUrlExt(targetUrl);
+
+    // 2) Try video acquisition if manifest/source indicates video and no 1D video was reused
+    const shouldTryVideo = source.source_type === 'video' || hasManifestVideo || YTDLP_PLATFORMS.has(platLower);
+    if (shouldTryVideo) {
+      const directVideoCandidate =
+        (DIRECT_VIDEO_EXTS.has(ext) ? targetUrl : null) ||
+        manifest?.videoUrls.find((u) => DIRECT_VIDEO_EXTS.has(getUrlExt(u)) && !/dash_audio/i.test(u)) ||
+        null;
+      if (directVideoCandidate) {
+        const dl = await safeDownloadDirectVisual(directVideoCandidate, opts.visualLabDir, source.id, 'video');
+        if (dl.ok) {
+          acquiredPath = dl.filePath;
+          storedMediaRef = dl.relPath;
+          isImage = false;
+          acqStatus = 'acquired';
+          acqMethod = dl.method;
+        } else {
+          acqError = dl.reason;
+        }
+      }
+      if (!acquiredPath) {
+        const hlsCandidate = manifest?.videoUrls.find((u) => /\.m3u8(?:[?#]|$)/i.test(u)) || null;
+        if (hlsCandidate) {
+          const hlsDl = await persistHlsStreamWithFfmpeg(hlsCandidate, opts.visualLabDir, source.id);
+          if (hlsDl.ok) {
+            acquiredPath = hlsDl.filePath;
+            storedMediaRef = `visual_lab:${hlsDl.relPath}`;
+            isImage = false;
+            acqStatus = 'acquired';
+            acqMethod = hlsDl.method;
+            acqError = null;
+          }
+        }
+      }
+      if (!acquiredPath) {
+        const ytCandidate = YTDLP_PLATFORMS.has(platLower)
+          ? targetUrl
+          : manifest?.videoUrls.find((u) => /youtube|youtu\.be|vimeo|loom\.com|streamable\.com/i.test(u)) || null;
+        if (ytCandidate) {
+          const dl = await downloadVideoViaYtDlp(ytCandidate, opts.visualLabDir, source.id);
+          if (dl.ok) {
+            acquiredPath = dl.filePath;
+            storedMediaRef = dl.relPath;
+            isImage = false;
+            acqStatus = 'acquired';
+            acqMethod = dl.method;
+            acqError = null;
+          } else {
+            acqStatus = dl.status;
+            acqMethod = 'yt_dlp_video';
+            acqError = dl.reason;
+          }
+        }
+      }
+    }
+
+    // 3) Download up to 6 manifest image URLs (+ thumbnail fallback) for gallery/product/blog OCR
+    if (!acquiredPath) {
+      const imageCandidates: string[] = [];
+      const seenImg = new Set<string>();
+      const pushImg = (u: string | null | undefined) => {
+        if (!u || !/^https?:\/\//i.test(u) || seenImg.has(u)) return;
+        seenImg.add(u);
+        imageCandidates.push(u);
+      };
+      if (DIRECT_IMAGE_EXTS.has(ext)) pushImg(targetUrl);
+      for (const u of manifest?.imageUrls || []) {
+        if (imageCandidates.length >= 6) break;
+        pushImg(u);
+      }
+      if (opts.thumbnailUrl) pushImg(opts.thumbnailUrl);
+
+      for (let i = 0; i < Math.min(6, imageCandidates.length); i++) {
+        const imgDl = await safeDownloadDirectVisual(imageCandidates[i], opts.visualLabDir, source.id * 100 + i, 'image');
+        if (imgDl.ok) {
+          acquiredImagePaths.push(imgDl.filePath);
+          if (!acquiredPath) {
+            acquiredPath = imgDl.filePath;
+            storedMediaRef = imgDl.relPath;
+            isImage = true;
+            acqStatus = 'acquired';
+            acqMethod = manifest?.imageUrls.length ? 'manifest_images' : 'metadata_thumbnail';
+            acqError = null;
+          }
+        } else if (!acqError) {
+          acqError = imgDl.reason;
+        }
+      }
+    }
+  }
+
+  // 4) Clean exit: if no visual asset exists, return 'skipped' (never UNEXPECTED_EXCEPTION)
   if (!acquiredPath) {
-    const reason = acqError || 'No accessible video or image media available.';
     stageLog.push({
       stage: 'acquire',
-      status: acqStatus === 'failed' ? 'failed' : 'unavailable',
+      status: 'skipped',
       duration_ms: Date.now() - acqT0,
-      detail: reason,
+      detail: acqError || 'No visual asset (video/image/thumbnail) available for OCR.',
     });
-    return buildPreservedFailure(acqStatus === 'failed' ? 'failed' : 'unavailable', acqStatus, acqMethod, reason);
+    return buildPreservedFailure('skipped', 'unavailable', acqMethod, acqError || 'No visual asset found on source (skipped).');
   }
 
   stageLog.push({
     stage: 'acquire',
     status: 'ok',
     duration_ms: Date.now() - acqT0,
-    detail: `Acquired via ${acqMethod} (${Math.round(fs.statSync(acquiredPath).size / 1024)} KB).`,
+    detail: acquiredImagePaths.length > 1
+      ? `Acquired ${acquiredImagePaths.length} images via ${acqMethod}.`
+      : `Acquired via ${acqMethod} (${Math.round(fs.statSync(acquiredPath).size / 1024)} KB).`,
   });
 
   // Stage 2: Frame Sampling
@@ -861,35 +1060,44 @@ export async function processVisualIntelligence(
   let height: number | null = null;
   let candidates: CandidateFrame[] = [];
   let sceneChanges = 0;
-  let samplingStrategy = isImage ? 'single_image' : 'scene_plus_uniform_dedup';
+  let samplingStrategy = isImage
+    ? (acquiredImagePaths.length > 1 ? 'multi_image_gallery' : 'single_image')
+    : 'scene_plus_uniform_dedup';
 
   if (isImage) {
-    const outPath = path.join(opts.visualLabDir, `${tmpPrefix}img_00.jpg`);
-    try {
-      await execFileAsync(
-        'ffmpeg',
-        ['-y', '-hide_banner', '-loglevel', 'error', '-i', path.resolve(acquiredPath), '-frames:v', '1', '-vf', "scale='min(1280,iw)':-2", '-q:v', '2', outPath],
-        { timeout: 15_000, maxBuffer: 256 * 1024 }
-      );
-      if (!fs.existsSync(outPath) || fs.statSync(outPath).size === 0) {
-        throw new Error('Failed to normalize image for visual analysis.');
+    const imgSources = acquiredImagePaths.length > 0 ? acquiredImagePaths : [acquiredPath];
+    for (let i = 0; i < imgSources.length; i++) {
+      const outPath = path.join(opts.visualLabDir, `${tmpPrefix}img_${String(i).padStart(2, '0')}.jpg`);
+      try {
+        await execFileAsync(
+          'ffmpeg',
+          ['-y', '-hide_banner', '-loglevel', 'error', '-i', path.resolve(imgSources[i]), '-frames:v', '1', '-vf', "scale='min(1280,iw)':-2", '-q:v', '2', outPath],
+          { timeout: 15_000, maxBuffer: 256 * 1024 }
+        );
+        if (fs.existsSync(outPath) && fs.statSync(outPath).size > 0) {
+          if (width === null || height === null) {
+            const p = await probeMediaFile(outPath);
+            width = p.width;
+            height = p.height;
+          }
+          candidates.push({ tempPath: outPath, at_ms: i * 1000, sample_reason: 'image_source' });
+        }
+      } catch {
+        // skip unreadable individual image while preserving remaining gallery images
       }
-      const p = await probeMediaFile(outPath);
-      width = p.width;
-      height = p.height;
-      candidates = [{ tempPath: outPath, at_ms: 0, sample_reason: 'image_source' }];
-      stageLog.push({
-        stage: 'sample_frames',
-        status: 'ok',
-        duration_ms: Date.now() - sampleT0,
-        detail: `Normalized image (${width || '?'}x${height || '?'}).`,
-      });
-    } catch (err) {
+    }
+    if (candidates.length === 0) {
       cleanupPrefixFiles(opts.visualLabDir, tmpPrefix);
-      const msg = `Image normalization failed: ${(err instanceof Error ? err.message : String(err)).slice(0, 200)}`;
+      const msg = 'Image normalization failed for all acquired visual assets.';
       stageLog.push({ stage: 'sample_frames', status: 'failed', duration_ms: Date.now() - sampleT0, detail: msg });
       return buildPreservedFailure('failed', acqStatus, acqMethod, msg);
     }
+    stageLog.push({
+      stage: 'sample_frames',
+      status: 'ok',
+      duration_ms: Date.now() - sampleT0,
+      detail: `Normalized ${candidates.length} image(s) (${width || '?'}x${height || '?'}).`,
+    });
   } else {
     let probe: MediaProbeInfo;
     try {

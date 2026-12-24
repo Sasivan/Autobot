@@ -1,0 +1,25 @@
+{
+  "month": "2026-12",
+  "providers": {
+    "scrapingant": {
+      "calls": 20,
+      "credits": 375
+    },
+    "apify": {
+      "calls": 9
+    },
+    "zenrows": {
+      "calls": 14,
+      "credits": 165
+    },
+    "brightdata": {
+      "calls": 1
+    },
+    "cloudflare": {
+      "calls": 1
+    },
+    "firecrawl": {
+      "calls": 10
+    }
+  }
+}
