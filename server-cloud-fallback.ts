@@ -1698,9 +1698,11 @@ export function parseRedditJsonListing(rawBody: string, targetUrl: string): Pars
     if (!obj || typeof obj !== 'object') return;
     const sm = obj.secure_media as Record<string, unknown> | undefined;
     const m = obj.media as Record<string, unknown> | undefined;
+    const pv = obj.preview as Record<string, unknown> | undefined;
     const candidates = [
       sm?.reddit_video as Record<string, unknown> | undefined,
       m?.reddit_video as Record<string, unknown> | undefined,
+      pv?.reddit_video_preview as Record<string, unknown> | undefined,
     ];
     for (const rv of candidates) {
       if (!rv || typeof rv !== 'object') continue;
@@ -1782,6 +1784,9 @@ export function parseRedditJsonListing(rawBody: string, targetUrl: string): Pars
         const entry = mm[id] as Record<string, unknown> | undefined;
         if (!entry || typeof entry !== 'object') continue;
         const s = entry.s as Record<string, unknown> | undefined;
+        if (typeof s?.mp4 === 'string') {
+          pushVid(s.mp4);
+        }
         pushImg(s?.u || s?.gif);
       }
     }

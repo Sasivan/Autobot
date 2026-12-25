@@ -17,7 +17,67 @@ hfEnv.cacheDir = HF_CACHE_DIR;
 hfEnv.allowRemoteModels = true;
 
 let cachedSummarizer: any = null;
+let summarizerLoadPromise: Promise<any> | null = null;
 let cachedNer: any = null;
+let nerLoadPromise: Promise<any> | null = null;
+
+// Serialize ONNX Runtime CPU calls so parallel pipelines never double-load or thrash CPU/RAM.
+let understandingOnnxChain: Promise<void> = Promise.resolve();
+
+function withUnderstandingOnnxMutex<T>(fn: () => Promise<T>): Promise<T> {
+  const run = understandingOnnxChain.then(fn, fn);
+  understandingOnnxChain = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
+function withSoftTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms.`)), ms);
+    promise.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(timer);
+        reject(e);
+      }
+    );
+  });
+}
+
+async function getSummarizerPipeline(): Promise<any> {
+  if (cachedSummarizer) return cachedSummarizer;
+  if (!summarizerLoadPromise) {
+    summarizerLoadPromise = pipeline('summarization', SUMMARY_MODEL, { dtype: 'q8' })
+      .then((m) => {
+        cachedSummarizer = m;
+        return m;
+      })
+      .finally(() => {
+        summarizerLoadPromise = null;
+      });
+  }
+  return summarizerLoadPromise;
+}
+
+async function getNerPipeline(): Promise<any> {
+  if (cachedNer) return cachedNer;
+  if (!nerLoadPromise) {
+    nerLoadPromise = pipeline('token-classification', NER_MODEL, { dtype: 'q8' })
+      .then((m) => {
+        cachedNer = m;
+        return m;
+      })
+      .finally(() => {
+        nerLoadPromise = null;
+      });
+  }
+  return nerLoadPromise;
+}
 
 export type UnderstandingStatus = 'completed' | 'partial' | 'insufficient_content' | 'failed';
 
@@ -597,17 +657,21 @@ function computeReadability(text: string, repetitionDetected: boolean): Readabil
 
 async function runLocalDistilbart(cleanText: string): Promise<{ ok: boolean; summary: string; error?: string }> {
   try {
-    if (!cachedSummarizer) {
-      cachedSummarizer = await pipeline('summarization', SUMMARY_MODEL, { dtype: 'q8' });
-    }
-    const input = cleanText.slice(0, 3200);
-    const wc = wordCount(input);
-    const maxTokens = Math.min(140, Math.max(40, Math.round(wc * 0.55)));
-    const minTokens = Math.min(30, Math.max(14, Math.floor(maxTokens * 0.3)));
-    const out = await cachedSummarizer(input, {
-      max_new_tokens: maxTokens,
-      min_new_tokens: minTokens,
-      do_sample: false,
+    const out: any = await withUnderstandingOnnxMutex<any>(async () => {
+      const summarizer = await withSoftTimeout<any>(getSummarizerPipeline(), 25_000, 'DistilBART model load');
+      const input = cleanText.slice(0, 3200);
+      const wc = wordCount(input);
+      const maxTokens = Math.min(140, Math.max(40, Math.round(wc * 0.55)));
+      const minTokens = Math.min(30, Math.max(14, Math.floor(maxTokens * 0.3)));
+      return withSoftTimeout<any>(
+        summarizer(input, {
+          max_new_tokens: maxTokens,
+          min_new_tokens: minTokens,
+          do_sample: false,
+        }),
+        35_000,
+        'DistilBART summarization'
+      );
     });
     const rawText = String(Array.isArray(out) ? out[0]?.summary_text : out?.summary_text || '').trim();
     const text = trimToCompleteSentence(decodeHtmlEntities(rawText));
@@ -635,11 +699,15 @@ function dedupeEntityList(items: string[]): string[] {
 
 async function runLocalNer(cleanText: string): Promise<{ ok: boolean; entities: EntityGroup; error?: string }> {
   try {
-    if (!cachedNer) {
-      cachedNer = await pipeline('token-classification', NER_MODEL, { dtype: 'q8' });
-    }
-    const sample = cleanText.slice(0, 2200);
-    const out = await cachedNer(sample, { aggregation_strategy: 'simple' });
+    const out: any = await withUnderstandingOnnxMutex<any>(async () => {
+      const ner = await withSoftTimeout<any>(getNerPipeline(), 20_000, 'NER model load');
+      const sample = cleanText.slice(0, 2200);
+      return withSoftTimeout<any>(
+        ner(sample, { aggregation_strategy: 'simple' }),
+        20_000,
+        'NER inference'
+      );
+    });
     const rows = Array.isArray(out) ? out : [];
     const sets = {
       people: new Set<string>(),

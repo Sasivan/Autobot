@@ -1734,3 +1734,123 @@ export function classifyCaptureRecord(capture: CaptureLike): ClassifyUrlResult {
   }
   return classifyUrlInput(capture.original_url || '');
 }
+
+export type DetectedModality =
+  | 'article'
+  | 'social_post'
+  | 'product'
+  | 'video'
+  | 'audio'
+  | 'images'
+  | 'document'
+  | 'repo'
+  | 'links';
+
+export interface ExternalMediaLink {
+  url: string;
+  kind: 'video' | 'hls' | 'audio' | 'original_post' | 'download';
+  label: string;
+  heavy_video?: boolean;
+}
+
+export function computeDetectedModalities(input: {
+  sourceType?: string | null;
+  platform?: string | null;
+  url?: string | null;
+  hasVideo?: boolean;
+  hasAudio?: boolean;
+  hasImages?: boolean;
+  hasDocument?: boolean;
+  hasRepo?: boolean;
+  hasProduct?: boolean;
+  wordCount?: number;
+  linksCount?: number;
+}): DetectedModality[] {
+  const mods = new Set<DetectedModality>();
+  const st = (input.sourceType || '').toLowerCase();
+  const plat = (input.platform || '').toLowerCase();
+  const urlLower = (input.url || '').toLowerCase();
+
+  if (st === 'repository' || plat === 'github' || input.hasRepo) {
+    mods.add('repo');
+  }
+  if (st === 'document' || input.hasDocument) {
+    mods.add('document');
+  }
+  if (
+    input.hasProduct ||
+    /\b(amazon|flipkart|meesho|myntra|ajio|jiomart|nykaa|tatacliq|ebay|etsy|shopify)\b/.test(plat) ||
+    /\/(dp|gp\/product|p\/|product|products|itm)\b/i.test(urlLower)
+  ) {
+    mods.add('product');
+  }
+  if (
+    st === 'social_post' ||
+    st === 'social_profile' ||
+    ['reddit', 'x', 'twitter', 'instagram', 'threads', 'tiktok', 'facebook', 'bluesky', 'linkedin', 'mastodon'].includes(plat)
+  ) {
+    mods.add('social_post');
+  }
+  if (st === 'article' || (st === 'website' && (input.wordCount || 0) >= 80 && !mods.has('product'))) {
+    mods.add('article');
+  } else if ((input.wordCount || 0) >= 180 && !mods.has('repo') && !mods.has('document')) {
+    mods.add('article');
+  }
+  if (st === 'video' || input.hasVideo) {
+    mods.add('video');
+  }
+  if (st === 'audio' || input.hasAudio) {
+    mods.add('audio');
+  }
+  if (st === 'image' || input.hasImages) {
+    mods.add('images');
+  }
+  if ((input.linksCount || 0) > 0) {
+    mods.add('links');
+  }
+
+  return Array.from(mods);
+}
+
+export function collectExternalMediaLinks(input: {
+  originalUrl?: string | null;
+  videoUrls?: string[];
+  audioUrls?: string[];
+}): ExternalMediaLink[] {
+  const out: ExternalMediaLink[] = [];
+  const seen = new Set<string>();
+  const push = (entry: ExternalMediaLink) => {
+    const clean = (entry.url || '').trim();
+    if (!clean || !/^https?:\/\//i.test(clean) || seen.has(clean)) return;
+    seen.add(clean);
+    out.push({ ...entry, url: clean });
+  };
+
+  for (const v of input.videoUrls || []) {
+    if (/\.m3u8(?:[?#]|$)/i.test(v)) {
+      push({ url: v, kind: 'hls', label: 'HLS Video Stream (.m3u8)', heavy_video: true });
+    } else if (/youtube\.com|youtu\.be|vimeo\.com|v\.redd\.it|tiktok\.com|instagram\.com|\.mp4|\.webm|\.mov/i.test(v)) {
+      push({
+        url: v,
+        kind: /\.(?:mp4|webm|mov)(?:[?#]|$)/i.test(v) ? 'download' : 'video',
+        label: /\.(?:mp4|webm|mov)(?:[?#]|$)/i.test(v) ? 'Direct Video File (MP4/WebM)' : 'External Video Player',
+        heavy_video: true,
+      });
+    } else {
+      push({ url: v, kind: 'video', label: 'Embedded Video Source', heavy_video: true });
+    }
+  }
+  for (const a of input.audioUrls || []) {
+    push({ url: a, kind: 'audio', label: 'Direct Audio Stream', heavy_video: false });
+  }
+  if (input.originalUrl && /^https?:\/\//i.test(input.originalUrl)) {
+    push({
+      url: input.originalUrl,
+      kind: 'original_post',
+      label: 'Open Original Source',
+      heavy_video: false,
+    });
+  }
+  return out.slice(0, 24);
+}
+

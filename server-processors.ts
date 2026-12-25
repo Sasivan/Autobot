@@ -86,10 +86,63 @@ const STOP_WORDS = new Set([
 ]);
 
 let cachedAsr: any = null;
+let asrLoadPromise: Promise<any> | null = null;
 let cachedSummary: any = null;
 let cachedTesseract: TesseractWorker | null = null;
+let tesseractLoadPromise: Promise<TesseractWorker> | null = null;
 let tesseractVersionCache: string | null = null;
 let transformersVersionCache: string | null = null;
+
+let asrQueueChain: Promise<void> = Promise.resolve();
+let tesseractQueueChain: Promise<void> = Promise.resolve();
+
+function withAsrMutex<T>(fn: () => Promise<T>): Promise<T> {
+  const run = asrQueueChain.then(fn, fn);
+  asrQueueChain = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
+function withTesseractMutex<T>(fn: () => Promise<T>): Promise<T> {
+  const run = tesseractQueueChain.then(fn, fn);
+  tesseractQueueChain = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
+async function getAsrWorker(): Promise<any> {
+  if (cachedAsr) return cachedAsr;
+  if (!asrLoadPromise) {
+    asrLoadPromise = pipeline('automatic-speech-recognition', ASR_MODEL, { dtype: 'q8' })
+      .then((w) => {
+        cachedAsr = w;
+        return w;
+      })
+      .finally(() => {
+        asrLoadPromise = null;
+      });
+  }
+  return asrLoadPromise;
+}
+
+async function getTesseractWorker(): Promise<TesseractWorker> {
+  if (cachedTesseract) return cachedTesseract;
+  if (!tesseractLoadPromise) {
+    tesseractLoadPromise = createWorker('eng', 1, { cachePath: TESS_CACHE_DIR })
+      .then((w) => {
+        cachedTesseract = w;
+        return w;
+      })
+      .finally(() => {
+        tesseractLoadPromise = null;
+      });
+  }
+  return tesseractLoadPromise;
+}
 
 function readPkgVersion(pkgName: string): string | null {
   try {
@@ -329,13 +382,13 @@ export async function runWhisperOnWav(wavPath: string): Promise<AsrResult> {
     };
   }
 
-  if (!cachedAsr) {
-    cachedAsr = await pipeline('automatic-speech-recognition', ASR_MODEL, { dtype: 'q8' });
-  }
-  const result = await cachedAsr(samples, {
-    return_timestamps: true,
-    chunk_length_s: 30,
-    stride_length_s: 5,
+  const result = await withAsrMutex(async () => {
+    const asr = await getAsrWorker();
+    return asr(samples, {
+      return_timestamps: true,
+      chunk_length_s: 30,
+      stride_length_s: 5,
+    });
   });
 
   const text = String(result?.text || '').trim();
@@ -364,41 +417,40 @@ export async function runWhisperOnWav(wavPath: string): Promise<AsrResult> {
 
 export async function runOcrOnFrames(mediaDir: string, frames: FrameInput[]): Promise<OcrResult> {
   const t0 = Date.now();
-  if (!cachedTesseract) {
-    cachedTesseract = await createWorker('eng', 1, { cachePath: TESS_CACHE_DIR });
-  }
-
   const observations: FrameInput[] = [];
   const uniqueLines: string[] = [];
 
-  for (const frame of frames) {
-    const rel = frame.frame_path;
-    if (!rel) {
-      observations.push({ ...frame, text: '', urls: [] });
-      continue;
+  await withTesseractMutex(async () => {
+    const worker = await getTesseractWorker();
+    for (const frame of frames) {
+      const rel = frame.frame_path;
+      if (!rel) {
+        observations.push({ ...frame, text: '', urls: [] });
+        continue;
+      }
+      const diskPath = path.join(mediaDir, rel);
+      if (!fs.existsSync(diskPath)) {
+        observations.push({ ...frame, text: '', urls: [] });
+        continue;
+      }
+      const { data } = await worker.recognize(diskPath);
+      const cleaned = (data.text || '')
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .join(' ');
+      const urls = Array.from(new Set(cleaned.match(URL_RE) || []));
+      observations.push({
+        at_ms: frame.at_ms,
+        frame_path: rel,
+        text: cleaned,
+        urls,
+      });
+      if (cleaned && !uniqueLines.includes(cleaned)) {
+        uniqueLines.push(cleaned);
+      }
     }
-    const diskPath = path.join(mediaDir, rel);
-    if (!fs.existsSync(diskPath)) {
-      observations.push({ ...frame, text: '', urls: [] });
-      continue;
-    }
-    const { data } = await cachedTesseract.recognize(diskPath);
-    const cleaned = (data.text || '')
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .join(' ');
-    const urls = Array.from(new Set(cleaned.match(URL_RE) || []));
-    observations.push({
-      at_ms: frame.at_ms,
-      frame_path: rel,
-      text: cleaned,
-      urls,
-    });
-    if (cleaned && !uniqueLines.includes(cleaned)) {
-      uniqueLines.push(cleaned);
-    }
-  }
+  });
 
   return {
     ocr_text: uniqueLines.join('\n'),
@@ -425,10 +477,10 @@ export async function runOcrOnFile(filePath: string): Promise<{
   if (st.size === 0) {
     throw new Error(`OCR input file is empty (zero bytes): ${path.basename(filePath)}`);
   }
-  if (!cachedTesseract) {
-    cachedTesseract = await createWorker('eng', 1, { cachePath: TESS_CACHE_DIR });
-  }
-  const { data } = await cachedTesseract.recognize(filePath);
+  const { data } = await withTesseractMutex(async () => {
+    const worker = await getTesseractWorker();
+    return worker.recognize(filePath);
+  });
   const lines = (data.text || '')
     .split(/\r?\n/)
     .map((line) => line.replace(/\s+/g, ' ').trim())

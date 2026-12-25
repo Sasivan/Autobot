@@ -190,6 +190,7 @@ const SOCIAL_DOMAINS = new Set([
   'linkedin.com',
   'tiktok.com',
   'threads.net',
+  'threads.com',
   'reddit.com',
   'discord.gg',
   'discord.com',

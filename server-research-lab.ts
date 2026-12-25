@@ -604,7 +604,7 @@ export interface ParsedWebsiteStructure {
 
 const SOCIAL_HOSTS = new Set([
   'x.com', 'twitter.com', 'reddit.com', 'instagram.com', 'linkedin.com',
-  'facebook.com', 'threads.net', 'tiktok.com', 'bsky.app', 'youtube.com', 'youtu.be',
+  'facebook.com', 'threads.net', 'threads.com', 'tiktok.com', 'bsky.app', 'youtube.com', 'youtu.be',
 ]);
 
 function baseRegistrableDomain(urlStr: string): string | null {

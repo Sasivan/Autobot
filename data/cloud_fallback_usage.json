@@ -2,14 +2,14 @@
   "month": "2026-12",
   "providers": {
     "scrapingant": {
-      "calls": 20,
+      "calls": 21,
       "credits": 375
     },
     "apify": {
-      "calls": 9
+      "calls": 11
     },
     "zenrows": {
-      "calls": 14,
+      "calls": 15,
       "credits": 165
     },
     "brightdata": {
@@ -19,7 +19,7 @@
       "calls": 1
     },
     "firecrawl": {
-      "calls": 10
+      "calls": 12
     }
   }
 }

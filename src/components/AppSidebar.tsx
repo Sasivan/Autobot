@@ -30,6 +30,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Tags,
+  Trash2,
   Workflow,
   Wrench,
   X,
@@ -38,6 +39,9 @@ import { PWAInstallButton } from './PWAInstallButton';
 
 export type AppViewKey =
   | 'library'
+  | 'extractor'
+  | 'extractor-detail'
+  | 'recycle-bin'
   | 'capture'
   | 'capture-detail'
   | 'sources'
@@ -94,14 +98,6 @@ export const PRIMARY_NAV_ITEMS: NavItem[] = [
     description: 'Development stages & verification dashboard',
   },
   {
-    id: 'capture',
-    label: 'Capture',
-    path: '/capture',
-    icon: Inbox,
-    views: ['capture'],
-    description: 'Universal URL, text & file capture',
-  },
-  {
     id: 'library',
     label: 'Knowledge Library',
     path: '/',
@@ -123,20 +119,17 @@ export const STAGE_SECTIONS: StageSection[] = [
   {
     id: 'stage-1',
     code: '1',
-    title: 'Stage 1 · Extraction & Analysis',
+    title: 'Stage 1 · Content Extraction',
     shortTitle: 'Stage 1',
-    icon: Workflow,
+    icon: Inbox,
     items: [
-      { id: 's1a', code: '1A', label: 'Universal Capture', path: '/capture', icon: Inbox, views: ['capture'] },
-      { id: 's1b', code: '1B', label: 'Source Types', path: '/sources', icon: GitBranch, views: ['sources'] },
-      { id: 's1c', code: '1C', label: 'Metadata', path: '/metadata', icon: FileSearch, views: ['metadata'] },
-      { id: 's1d', code: '1D', label: 'Media Lab', path: '/media-lab', icon: AudioLines, views: ['media-lab'] },
-      { id: 's1e', code: '1E', label: 'Visual Lab', path: '/visual-lab', icon: Eye, views: ['visual-lab'] },
-      { id: 's1f', code: '1F', label: 'Web & Social Lab', path: '/web-lab', icon: Globe, views: ['web-lab'] },
-      { id: 's1g', code: '1G', label: 'Repo & Doc Lab', path: '/repo-doc-lab', icon: FolderGit2, views: ['repo-doc-lab'] },
-      { id: 's1h', code: '1H', label: 'Understanding Lab', path: '/understanding-lab', icon: Brain, views: ['understanding-lab'] },
-      { id: 's1i', code: '1I', label: 'Pipeline Lab', path: '/pipeline-lab', icon: Workflow, views: ['pipeline-lab', 'capture-detail'] },
-      { id: 's1err', code: 'ERR', label: 'Error Observatory', path: '/error-observatory', icon: ShieldAlert, views: ['error-observatory'] },
+      {
+        id: 's1-extractor',
+        label: 'Extractor',
+        path: '/extractor',
+        icon: Inbox,
+        views: ['extractor', 'extractor-detail', 'capture-detail', 'capture', 'sources', 'metadata', 'media-lab', 'visual-lab', 'web-lab', 'repo-doc-lab', 'understanding-lab'],
+      },
     ],
   },
   {
@@ -247,9 +240,27 @@ function isNavItemActive(item: NavItem, view: AppViewKey): boolean {
   return true;
 }
 
-export function getActivePageLabel(view: AppViewKey): { section: string; label: string } {
-  if (view === 'detail') return { section: 'Knowledge Library', label: 'Reel Detail' };
-  if (view === 'capture-detail') return { section: 'Stage 1 · Content Ingestion', label: 'Capture Detail' };
+export function getActivePageLabel(view: AppViewKey, detailTitle?: string | null): { section: string; label: string; breadcrumbRoot?: string; breadcrumbPath?: string } {
+  if (view === 'detail') return { section: 'Knowledge Library', label: 'Reel Detail', breadcrumbRoot: 'Knowledge Library', breadcrumbPath: '/' };
+  if (view === 'extractor') return { section: 'Stage 1 · Content Extraction', label: 'Extractor' };
+  if (view === 'extractor-detail' || view === 'capture-detail') {
+    return {
+      section: 'Stage 1 · Content Extraction',
+      label: detailTitle || 'Page Detail',
+      breadcrumbRoot: 'Extractor',
+      breadcrumbPath: '/extractor',
+    };
+  }
+  if (view === 'recycle-bin') {
+    return {
+      section: 'Stage 1 · Content Extraction',
+      label: 'Recycle Bin',
+      breadcrumbRoot: 'Extractor',
+      breadcrumbPath: '/extractor',
+    };
+  }
+  if (view === 'pipeline-lab') return { section: 'Stage 1 · Diagnostics', label: 'Pipeline Lab' };
+  if (view === 'error-observatory') return { section: 'Stage 1 · Diagnostics', label: 'Error Observatory' };
   if (view === 'share') return { section: 'Utilities', label: 'Share Target' };
   for (const s of STAGE_SECTIONS) {
     const found = s.items?.find((it) => isNavItemActive(it, view));
@@ -311,6 +322,7 @@ interface SidebarContentProps {
   onToggleStage: (stageId: string) => void;
   mobileMode?: boolean;
   onCloseMobile?: () => void;
+  recycleBinCount?: number;
 }
 
 function TooltipWrapper({
@@ -351,6 +363,7 @@ function SidebarInner({
   onToggleStage,
   mobileMode = false,
   onCloseMobile,
+  recycleBinCount = 0,
 }: SidebarContentProps) {
   const isCompact = !mobileMode && collapsed;
   const activeStageId = useMemo(() => findStageForView(activeView), [activeView]);
@@ -689,6 +702,34 @@ function SidebarInner({
           </button>
         </TooltipWrapper>
 
+        <TooltipWrapper enabled={isCompact} label="Recycle Bin">
+          <button
+            type="button"
+            onClick={() => handleGo('/recycle-bin')}
+            aria-current={activeView === 'recycle-bin' ? 'page' : undefined}
+            aria-label={isCompact ? 'Recycle Bin' : undefined}
+            className={`flex w-full items-center rounded-lg px-2.5 py-1.5 text-xs font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e87a3d]/70 ${
+              isCompact ? 'justify-center px-0' : 'gap-2.5'
+            } ${
+              activeView === 'recycle-bin'
+                ? 'bg-[#e87a3d]/15 text-[#e87a3d]'
+                : 'text-[#9d9589] hover:bg-[#1d1b18] hover:text-[#f4f1ec]'
+            }`}
+          >
+            <Trash2 className="h-3.5 w-3.5 shrink-0" />
+            {!isCompact && (
+              <>
+                <span className="min-w-0 flex-1 truncate text-left">Recycle Bin</span>
+                {recycleBinCount > 0 && (
+                  <span className="shrink-0 rounded bg-[#e87a3d]/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#f3a072] tabular-nums">
+                    {recycleBinCount}
+                  </span>
+                )}
+              </>
+            )}
+          </button>
+        </TooltipWrapper>
+
         {!isCompact && (
           <div className="px-1 pt-1">
             <PWAInstallButton />
@@ -706,6 +747,7 @@ interface AppSidebarProps {
   healthOpen: boolean;
   mobileOpen: boolean;
   onMobileOpenChange: (open: boolean) => void;
+  recycleBinCount?: number;
 }
 
 export function AppSidebar({
@@ -715,6 +757,7 @@ export function AppSidebar({
   healthOpen,
   mobileOpen,
   onMobileOpenChange,
+  recycleBinCount = 0,
 }: AppSidebarProps) {
   const [collapsed, setCollapsed] = useState<boolean>(loadInitialCollapsed);
   const [openStages, setOpenStages] = useState<string[]>(loadInitialOpenStages);
@@ -783,6 +826,7 @@ export function AppSidebar({
           healthOpen={healthOpen}
           openStages={openStages}
           onToggleStage={toggleStage}
+          recycleBinCount={recycleBinCount}
         />
       </aside>
 
@@ -808,6 +852,7 @@ export function AppSidebar({
               onToggleStage={toggleStage}
               mobileMode
               onCloseMobile={() => onMobileOpenChange(false)}
+              recycleBinCount={recycleBinCount}
             />
           </Dialog.Content>
         </Dialog.Portal>

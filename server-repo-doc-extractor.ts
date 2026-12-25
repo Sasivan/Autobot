@@ -252,7 +252,7 @@ function classifyLink(rawUrl: string, baseDomain: string | null): RepoDocLink['k
   if (
     d === 'x.com' || d === 'twitter.com' || d === 'reddit.com' ||
     d === 'instagram.com' || d === 'youtube.com' || d === 'youtu.be' ||
-    d === 'linkedin.com' || d === 'threads.net'
+    d === 'linkedin.com' || d === 'threads.net' || d === 'threads.com'
   ) {
     return 'social';
   }

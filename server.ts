@@ -50,9 +50,16 @@ import {
   type SourceForMetadata,
 } from './server-metadata-extractor.ts';
 import {
+  deleteAttachmentFile,
+  deleteSavedMediaItem,
+  downloadManualMediaItem,
   getMediaLabDiagnostics,
+  getSavedMediaItems,
   processMediaIntelligence,
+  readSavedMediaManifest,
   resolveConfinedMediaLabPath,
+  writeSavedMediaManifest,
+  type ManualMediaType,
   type PreviousMediaAnalysis,
   type SourceForMediaLab,
 } from './server-media-lab.ts';
@@ -320,6 +327,7 @@ const inFlightWebLab = new Set<number>();
 const inFlightRepoDocLab = new Set<number>();
 const inFlightUnderstandingLab = new Set<number>();
 const inFlightPipelineCaptures = new Set<number>();
+const queuedPipelineCaptures = new Set<number>();
 const inFlightDiscoveryLab = new Set<number>();
 const inFlightEntityLab = new Set<number>();
 const inFlightImplicitLab = new Set<number>();
@@ -1465,12 +1473,35 @@ async function start() {
 
   // Stage 1A: Universal Input Capture routes (no classification or extraction performed here)
   app.get('/api/captures', async (req, res) => {
-    const result = await callBridge({
+    const trash = req.query.trash === '1' || req.query.trash === 'true' || req.query.status === 'trash';
+    const result = await callBridge<{
+      captures?: Record<string, unknown>[];
+      [k: string]: unknown;
+    }>({
       op: 'list_captures',
       input_kind: typeof req.query.input_kind === 'string' ? req.query.input_kind : '',
       status: typeof req.query.status === 'string' ? req.query.status : '',
       q: typeof req.query.q === 'string' ? req.query.q : '',
+      trash: trash ? 1 : 0,
     });
+    if (result.ok && result.data && Array.isArray(result.data.captures)) {
+      const overlaid = result.data.captures.map((cap) => {
+        const cid = Number(cap?.id);
+        if (Number.isInteger(cid) && inFlightPipelineCaptures.has(cid)) {
+          return { ...cap, latest_run_status: 'running' };
+        }
+        if (Number.isInteger(cid) && queuedPipelineCaptures.has(cid)) {
+          return { ...cap, latest_run_status: 'queued' };
+        }
+        return cap;
+      });
+      res.status(httpStatusForBridge(result)).json({
+        ...result.data,
+        captures: overlaid,
+        active_capture_ids: [...inFlightPipelineCaptures, ...queuedPipelineCaptures],
+      });
+      return;
+    }
     res.status(httpStatusForBridge(result)).json(result.data);
   });
 
@@ -1537,7 +1568,11 @@ async function start() {
       return;
     }
     const title = validateOptionalText(req.body?.title, 200);
-    const notes = validateOptionalText(req.body?.notes, 2000);
+    const rawNotes = validateOptionalText(req.body?.notes, 1800);
+    const rawTag = validateOptionalText(req.body?.tag || req.body?.tags, 120);
+    const notes = rawTag
+      ? [rawNotes, rawTag.startsWith('#') ? rawTag : `#${rawTag.replace(/\s+/g, '-')}`].filter(Boolean).join(' ')
+      : rawNotes;
     const captureSource =
       req.body?.capture_source === 'share_target' || req.body?.capture_source === 'api'
         ? req.body.capture_source
@@ -1935,6 +1970,277 @@ async function start() {
     res.status(httpStatusForBridge(result)).json(result.data);
   });
 
+  app.post('/api/captures/sync', async (req, res) => {
+    const rawList = Array.isArray(req.body?.captures)
+      ? req.body.captures
+      : Array.isArray(req.body?.records)
+        ? req.body.records
+        : null;
+    if (!rawList) {
+      res.status(400).json({ error: 'captures array is required.', code: 'invalid_input' });
+      return;
+    }
+
+    const sanitizedRecords: Record<string, unknown>[] = [];
+    for (const entry of rawList.slice(0, 250)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const rec = entry as Record<string, unknown>;
+      const capObj = (rec.capture && typeof rec.capture === 'object' ? rec.capture : rec) as Record<string, unknown>;
+      const inputKind = capObj.input_kind === 'file' ? 'file' : 'url';
+
+      if (inputKind === 'url') {
+        const check = validateCaptureUrl(capObj.original_url);
+        if (!check.ok) continue;
+        sanitizedRecords.push({
+          ...rec,
+          capture: {
+            ...capObj,
+            input_kind: 'url',
+            capture_key: typeof capObj.capture_key === 'string' && capObj.capture_key.trim() ? capObj.capture_key.trim() : check.capture_key,
+            original_url: check.original_url,
+            title: validateOptionalText(capObj.title, 200),
+            notes: validateOptionalText(capObj.notes, 2000),
+          },
+        });
+      } else if (typeof capObj.capture_key === 'string' && capObj.capture_key.trim()) {
+        sanitizedRecords.push({
+          ...rec,
+          capture: {
+            ...capObj,
+            input_kind: 'file',
+            capture_key: capObj.capture_key.trim(),
+            title: validateOptionalText(capObj.title, 200),
+            notes: validateOptionalText(capObj.notes, 2000),
+          },
+        });
+      }
+    }
+
+    if (sanitizedRecords.length === 0) {
+      res.json({ ok: true, inserted_count: 0, skipped_count: 0, inserted_ids: [], captures: [] });
+      return;
+    }
+
+    const result = await callBridge({
+      op: 'sync_captures',
+      records: sanitizedRecords,
+    });
+    res.status(httpStatusForBridge(result)).json(result.data);
+  });
+
+  const RECYCLE_SETTINGS_FILE = path.join(path.dirname(DB_PATH), 'recycle_bin_settings.json');
+
+  function readRecycleBinSettings(): { auto_delete_days: number } {
+    try {
+      if (fs.existsSync(RECYCLE_SETTINGS_FILE)) {
+        const raw = JSON.parse(fs.readFileSync(RECYCLE_SETTINGS_FILE, 'utf8'));
+        const days = Number(raw?.auto_delete_days);
+        if (Number.isInteger(days) && days >= 1 && days <= 90) {
+          return { auto_delete_days: days };
+        }
+      }
+    } catch {
+      // fallback
+    }
+    return { auto_delete_days: 30 };
+  }
+
+  function writeRecycleBinSettings(days: number): { auto_delete_days: number } {
+    const clamped = Math.max(1, Math.min(90, Math.round(days)));
+    try {
+      fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+      fs.writeFileSync(RECYCLE_SETTINGS_FILE, JSON.stringify({ auto_delete_days: clamped }, null, 2));
+    } catch {
+      // ignore
+    }
+    return { auto_delete_days: clamped };
+  }
+
+  app.get('/api/captures/recycle-bin/settings', (_req, res) => {
+    res.json(readRecycleBinSettings());
+  });
+
+  app.post('/api/captures/recycle-bin/settings', (req, res) => {
+    const days = Number(req.body?.auto_delete_days);
+    if (!Number.isFinite(days) || days < 1 || days > 90) {
+      res.status(400).json({ error: 'auto_delete_days must be between 1 and 90.', code: 'invalid_input' });
+      return;
+    }
+    res.json(writeRecycleBinSettings(days));
+  });
+
+  function cleanupDeletedCaptureDiskAssets(filenames: string[], sourceIds: number[]): void {
+    for (const fn of filenames) {
+      const safe = resolveConfinedCapturePath(CAPTURES_DIR, fn);
+      if (safe && fs.existsSync(safe)) {
+        try { fs.unlinkSync(safe); } catch {}
+      }
+    }
+    for (const sid of sourceIds) {
+      const prefix = `source_${sid}_`;
+      for (const dir of [MEDIA_LAB_DIR, VISUAL_LAB_DIR]) {
+        try {
+          if (fs.existsSync(dir)) {
+            for (const f of fs.readdirSync(dir)) {
+              if (f.startsWith(prefix)) {
+                const target = path.resolve(dir, f);
+                if (target.startsWith(path.resolve(dir) + path.sep) && fs.existsSync(target)) {
+                  fs.unlinkSync(target);
+                }
+              }
+            }
+          }
+        } catch {}
+      }
+      const manifestPath = path.resolve(MEDIA_LAB_DIR, 'manual_manifests', `source_${sid}.json`);
+      if (manifestPath.startsWith(path.resolve(MEDIA_LAB_DIR, 'manual_manifests') + path.sep) && fs.existsSync(manifestPath)) {
+        try { fs.unlinkSync(manifestPath); } catch {}
+      }
+    }
+  }
+
+  app.post('/api/captures/tombstones/reconcile', async (req, res) => {
+    const raw: unknown[] = Array.isArray(req.body?.tombstones) ? req.body.tombstones : [];
+    const tombstones = raw
+      .filter((t): t is Record<string, unknown> => Boolean(t && typeof t === 'object'))
+      .slice(0, 500)
+      .map((t: Record<string, unknown>) => ({
+        capture_key: typeof t.capture_key === 'string' ? t.capture_key.trim().slice(0, 300) : '',
+        original_url: typeof t.original_url === 'string' ? t.original_url.trim().slice(0, 2000) : '',
+      }))
+      .filter((t) => Boolean(t.capture_key || t.original_url));
+
+    if (tombstones.length === 0) {
+      res.json({ ok: true, deleted_count: 0, deleted_ids: [] });
+      return;
+    }
+
+    const result = await callBridge<{
+      ok?: boolean;
+      deleted_count?: number;
+      deleted_ids?: number[];
+      stored_filenames?: string[];
+      source_ids?: number[];
+      error?: string;
+    }>({ op: 'reconcile_tombstones', tombstones });
+    if (!result.ok) {
+      res.status(httpStatusForBridge(result)).json(result.data);
+      return;
+    }
+    cleanupDeletedCaptureDiskAssets(result.data.stored_filenames || [], result.data.source_ids || []);
+    res.json({
+      ok: true,
+      deleted_count: result.data.deleted_count || 0,
+      deleted_ids: result.data.deleted_ids || [],
+    });
+  });
+
+  app.post('/api/captures/recycle-bin/purge', async (req, res) => {
+    const bodyDays = Number(req.body?.days);
+    const days = Number.isFinite(bodyDays) && bodyDays >= 1 && bodyDays <= 90
+      ? Math.round(bodyDays)
+      : readRecycleBinSettings().auto_delete_days;
+    const result = await callBridge<{
+      ok?: boolean;
+      purged_count?: number;
+      purged_ids?: number[];
+      purged_items?: { id: number; capture_key: string; original_url: string | null }[];
+      stored_filenames?: string[];
+      source_ids?: number[];
+      error?: string;
+    }>({ op: 'purge_expired_recycle_bin', days });
+    if (!result.ok) {
+      res.status(httpStatusForBridge(result)).json(result.data);
+      return;
+    }
+    cleanupDeletedCaptureDiskAssets(result.data.stored_filenames || [], result.data.source_ids || []);
+    res.json({
+      ok: true,
+      purged_count: result.data.purged_count || 0,
+      purged_ids: result.data.purged_ids || [],
+      purged_items: result.data.purged_items || [],
+      days,
+    });
+  });
+
+  app.delete('/api/captures/recycle-bin', async (_req, res) => {
+    const result = await callBridge<{
+      ok?: boolean;
+      deleted_count?: number;
+      deleted_ids?: number[];
+      deleted_items?: { id: number; capture_key: string; original_url: string | null }[];
+      stored_filenames?: string[];
+      source_ids?: number[];
+      error?: string;
+    }>({ op: 'empty_recycle_bin' });
+    if (!result.ok) {
+      res.status(httpStatusForBridge(result)).json(result.data);
+      return;
+    }
+    cleanupDeletedCaptureDiskAssets(result.data.stored_filenames || [], result.data.source_ids || []);
+    res.json({
+      ok: true,
+      deleted_count: result.data.deleted_count || 0,
+      deleted_ids: result.data.deleted_ids || [],
+      deleted_items: result.data.deleted_items || [],
+    });
+  });
+
+  app.post('/api/captures/:id/restore', async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'Invalid capture id.', code: 'invalid_input' });
+      return;
+    }
+    const result = await callBridge<{ ok?: boolean; id?: number; restored?: boolean; error?: string }>({
+      op: 'restore_capture',
+      id,
+    });
+    res.status(httpStatusForBridge(result)).json(result.data);
+  });
+
+  app.delete('/api/captures/:id', async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'Invalid capture id.', code: 'invalid_input' });
+      return;
+    }
+    const permanent = req.query.permanent === 'true' || req.query.hard === 'true';
+    if (!permanent) {
+      const softRes = await callBridge<{ ok?: boolean; id?: number; deleted_at?: number; error?: string }>({
+        op: 'soft_delete_capture',
+        id,
+      });
+      res.status(httpStatusForBridge(softRes)).json({ ...softRes.data, soft_deleted: true });
+      return;
+    }
+
+    const result = await callBridge<{
+      ok?: boolean;
+      deleted_id?: number;
+      deleted_items?: { id: number; capture_key: string; original_url: string | null }[];
+      stored_filename?: string | null;
+      source_ids?: number[];
+      error?: string;
+    }>({ op: 'delete_capture', id });
+    if (!result.ok) {
+      res.status(httpStatusForBridge(result)).json(result.data);
+      return;
+    }
+
+    cleanupDeletedCaptureDiskAssets(
+      result.data.stored_filename ? [result.data.stored_filename] : [],
+      result.data.source_ids || []
+    );
+
+    res.json({
+      ok: true,
+      deleted_id: id,
+      deleted_items: result.data.deleted_items || [],
+      permanent: true,
+    });
+  });
+
   // Stage 1B: Source Identification & Normalization routes (deterministic, zero network scraping)
   app.get('/api/sources', async (req, res) => {
     const result = await callBridge({
@@ -2317,6 +2623,88 @@ async function start() {
     }
   });
 
+  app.post('/api/media-lab/:sourceId/transcribe', async (req, res) => {
+    const sourceId = Number(req.params.sourceId);
+    if (!Number.isInteger(sourceId) || sourceId <= 0) {
+      res.status(400).json({ error: 'Invalid source id.', code: 'invalid_input' });
+      return;
+    }
+    const srcRes = await callBridge<{
+      ok?: boolean;
+      source?: SourceForMediaLab;
+      previous?: PreviousMediaAnalysis | null;
+      error?: string;
+    }>({ op: 'get_source_for_media_lab', source_id: sourceId });
+    if (!srcRes.ok || !srcRes.data.source) {
+      res.status(httpStatusForBridge(srcRes)).json(srcRes.data);
+      return;
+    }
+
+    try {
+      const outcome = await processMediaIntelligence(srcRes.data.source, {
+        capturesDir: CAPTURES_DIR,
+        mediaDir: MEDIA_DIR,
+        mediaLabDir: MEDIA_LAB_DIR,
+        previous: srcRes.data.previous || null,
+        force: true,
+      });
+      const saveRes = await callBridge({
+        op: 'upsert_media_analysis',
+        source_id: sourceId,
+        ...outcome,
+      });
+      res.status(httpStatusForBridge(saveRes)).json(saveRes.data);
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message || 'Failed to transcribe media' });
+    }
+  });
+
+  app.post('/api/media-lab/:sourceId/transcript', async (req, res) => {
+    const sourceId = Number(req.params.sourceId);
+    if (!Number.isInteger(sourceId) || sourceId <= 0) {
+      res.status(400).json({ error: 'Invalid source id.', code: 'invalid_input' });
+      return;
+    }
+    const transcript = typeof req.body?.transcript === 'string' ? req.body.transcript.trim() : '';
+    const segments = Array.isArray(req.body?.segments) ? req.body.segments : [];
+
+    const curr = await callBridge<{ ok?: boolean; item?: any }>({
+      op: 'get_media_analysis',
+      source_id: sourceId,
+    });
+
+    const existing = curr.data?.item || {};
+    const saveRes = await callBridge({
+      op: 'upsert_media_analysis',
+      source_id: sourceId,
+      status: transcript ? 'completed' : (existing.status || 'unavailable'),
+      acquisition_status: existing.acquisition_status || 'reused_local',
+      acquisition_method: existing.acquisition_method || 'manual',
+      media_rel_path: existing.media_rel_path || null,
+      audio_rel_path: existing.audio_rel_path || null,
+      media_size_bytes: existing.media_size_bytes || null,
+      audio_size_bytes: existing.audio_size_bytes || null,
+      probe_json: existing.probe || null,
+      duration_seconds: existing.duration_seconds || null,
+      has_video: existing.has_video ? 1 : 0,
+      has_audio: transcript ? 1 : (existing.has_audio ? 1 : 0),
+      width: existing.width || null,
+      height: existing.height || null,
+      transcript: transcript || null,
+      segments_json: segments,
+      language: existing.language || 'en',
+      asr_model: transcript ? 'manual_edit' : existing.asr_model,
+      asr_status: transcript ? 'transcribed' : (existing.asr_status || 'skipped'),
+      processing_ms: existing.processing_ms || 0,
+      stage_log_json: existing.stage_log || [],
+      last_error: null,
+      preserved_previous: 0,
+      processed_at: Math.floor(Date.now() / 1000),
+      last_checked_at: Math.floor(Date.now() / 1000),
+    });
+    res.status(httpStatusForBridge(saveRes)).json(saveRes.data);
+  });
+
   app.get('/api/media-lab/:sourceId/audio', async (req, res) => {
     const sourceId = Number(req.params.sourceId);
     if (!Number.isInteger(sourceId) || sourceId <= 0) {
@@ -2345,6 +2733,91 @@ async function start() {
     res.setHeader('Content-Type', 'audio/wav');
     res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(absPath);
+  });
+
+  app.delete('/api/media-lab/:sourceId/audio', async (req, res) => {
+    const sourceId = Number(req.params.sourceId);
+    if (!Number.isInteger(sourceId) || sourceId <= 0) {
+      res.status(400).json({ error: 'Invalid source id.', code: 'invalid_input' });
+      return;
+    }
+    const result = await callBridge<{ ok?: boolean; item?: { audio_rel_path?: string | null }; error?: string }>({
+      op: 'get_media_analysis',
+      source_id: sourceId,
+    });
+    const rel = result.ok ? result.data.item?.audio_rel_path : null;
+    if (rel) {
+      const absPath = resolveConfinedMediaLabPath(MEDIA_LAB_DIR, rel);
+      if (absPath && fs.existsSync(absPath)) {
+        try {
+          fs.unlinkSync(absPath);
+        } catch (err) {
+          res.status(500).json({
+            error: `Could not delete audio file: ${err instanceof Error ? err.message : String(err)}`,
+          });
+          return;
+        }
+      }
+    }
+    const manifest = readSavedMediaManifest(MEDIA_LAB_DIR, sourceId);
+    manifest.deleted_audio_wav = true;
+    writeSavedMediaManifest(MEDIA_LAB_DIR, sourceId, manifest);
+    res.json({ ok: true, deleted_audio: true });
+  });
+
+  app.get('/api/media-lab/:sourceId/saved', (req, res) => {
+    const sourceId = Number(req.params.sourceId);
+    if (!Number.isInteger(sourceId) || sourceId <= 0) {
+      res.status(400).json({ error: 'Invalid source id.', code: 'invalid_input' });
+      return;
+    }
+    const data = getSavedMediaItems(MEDIA_LAB_DIR, sourceId);
+    res.json({ ok: true, ...data });
+  });
+
+  app.post('/api/media-lab/:sourceId/saved/download', async (req, res) => {
+    const sourceId = Number(req.params.sourceId);
+    if (!Number.isInteger(sourceId) || sourceId <= 0) {
+      res.status(400).json({ error: 'Invalid source id.', code: 'invalid_input' });
+      return;
+    }
+    const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    const rawType = typeof req.body?.media_type === 'string' ? req.body.media_type.trim().toLowerCase() : '';
+    const label = typeof req.body?.label === 'string' ? req.body.label.trim() : undefined;
+    if (!rawUrl) {
+      res.status(400).json({ error: 'Missing media URL.', code: 'invalid_input' });
+      return;
+    }
+    const mediaType: ManualMediaType =
+      rawType === 'audio' ? 'audio' : rawType === 'image' ? 'image' : 'video';
+
+    const dlRes = await downloadManualMediaItem({
+      sourceId,
+      url: rawUrl,
+      mediaType,
+      label,
+      mediaLabDir: MEDIA_LAB_DIR,
+    });
+    if (!dlRes.ok) {
+      res.status(dlRes.status).json({ ok: false, error: dlRes.reason });
+      return;
+    }
+    res.json({ ok: true, item: dlRes.item, reused: dlRes.reused });
+  });
+
+  app.delete('/api/media-lab/:sourceId/saved/:itemId', (req, res) => {
+    const sourceId = Number(req.params.sourceId);
+    const itemId = String(req.params.itemId || '');
+    if (!Number.isInteger(sourceId) || sourceId <= 0) {
+      res.status(400).json({ error: 'Invalid source id.', code: 'invalid_input' });
+      return;
+    }
+    const delRes = deleteSavedMediaItem(MEDIA_LAB_DIR, sourceId, itemId);
+    if (!delRes.ok) {
+      res.status(delRes.status).json({ ok: false, error: delRes.reason });
+      return;
+    }
+    res.json(delRes);
   });
 
   app.get('/api/media-lab/universal', async (req, res) => {
@@ -2494,7 +2967,7 @@ async function start() {
   app.get('/api/media-lab/:sourceId/attachment/:filename', (req, res) => {
     const sourceId = Number(req.params.sourceId);
     const filename = String(req.params.filename || '');
-    if (!Number.isInteger(sourceId) || sourceId <= 0 || !filename || filename.includes('/') || filename.includes('\\') || filename.includes('..') || filename.includes('\0')) {
+    if (!Number.isInteger(sourceId) || sourceId <= 0 || !filename || filename.startsWith('.') || filename.endsWith('.json') || filename.includes('/') || filename.includes('\\') || filename.includes('..') || filename.includes('\0')) {
       res.status(400).json({ error: 'Invalid attachment request.', code: 'invalid_input' });
       return;
     }
@@ -2505,8 +2978,24 @@ async function start() {
       return;
     }
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(absPath);
+  });
+
+  app.delete('/api/media-lab/:sourceId/attachment/:filename', (req, res) => {
+    const sourceId = Number(req.params.sourceId);
+    const filename = String(req.params.filename || '');
+    if (!Number.isInteger(sourceId) || sourceId <= 0 || !filename || filename.includes('/') || filename.includes('\\') || filename.includes('..') || filename.includes('\0')) {
+      res.status(400).json({ error: 'Invalid attachment request.', code: 'invalid_input' });
+      return;
+    }
+    const delRes = deleteAttachmentFile(MEDIA_LAB_DIR, sourceId, filename);
+    if (!delRes.ok) {
+      res.status(delRes.status).json({ ok: false, error: delRes.reason });
+      return;
+    }
+    res.json(delRes);
   });
 
   app.get('/api/media-lab/:sourceId', async (req, res) => {
@@ -2663,6 +3152,9 @@ async function start() {
         visualLabDir: VISUAL_LAB_DIR,
         previous: srcRes.data.previous || null,
         force: Boolean(req.body?.force),
+        maxFrames: req.body?.max_frames ? Number(req.body.max_frames) : undefined,
+        samplingStrategy: typeof req.body?.sampling_strategy === 'string' ? req.body.sampling_strategy : undefined,
+        runOcr: req.body?.run_ocr !== undefined ? Boolean(req.body.run_ocr) : undefined,
       });
       const saveRes = await callBridge({
         op: 'upsert_visual_analysis',
@@ -3241,6 +3733,79 @@ async function start() {
     res.json({ ok: true, ...out });
   });
 
+  async function runWithConcurrency<T>(
+    items: T[],
+    concurrency: number,
+    worker: (item: T) => Promise<void>
+  ): Promise<void> {
+    if (items.length === 0) return;
+    const limit = Math.max(1, Math.min(concurrency, items.length));
+    let nextIdx = 0;
+    const runners = Array.from({ length: limit }, async () => {
+      while (true) {
+        const current = nextIdx++;
+        if (current >= items.length) break;
+        await worker(items[current]);
+      }
+    });
+    await Promise.allSettled(runners);
+  }
+
+  app.post('/api/pipeline/run-batch', (req, res) => {
+    const rawIds: unknown[] = Array.isArray(req.body?.capture_ids) ? req.body.capture_ids : [];
+    const force = Boolean(req.body?.force);
+    const trigger = req.body?.trigger === 'batch' ? 'batch' : 'manual';
+    const seen = new Set<number>();
+    const validIds: number[] = [];
+    for (const raw of rawIds) {
+      const id = Number(raw);
+      if (Number.isInteger(id) && id > 0 && !seen.has(id)) {
+        seen.add(id);
+        validIds.push(id);
+      }
+    }
+    if (validIds.length === 0) {
+      res.status(400).json({ error: 'Provide at least one valid capture_id.', code: 'invalid_input' });
+      return;
+    }
+
+    const startedIds: number[] = [];
+    const alreadyRunningIds: number[] = [];
+    for (const cid of validIds) {
+      if (inFlightPipelineCaptures.has(cid) || queuedPipelineCaptures.has(cid)) {
+        alreadyRunningIds.push(cid);
+        continue;
+      }
+      queuedPipelineCaptures.add(cid);
+      startedIds.push(cid);
+    }
+
+    res.status(202).json({
+      ok: true,
+      started_ids: startedIds,
+      already_running_ids: alreadyRunningIds,
+      active_capture_ids: [...inFlightPipelineCaptures, ...queuedPipelineCaptures],
+    });
+
+    if (startedIds.length > 0) {
+      const maxParallel = Math.min(3, startedIds.length);
+      void runWithConcurrency(startedIds, maxParallel, async (captureId) => {
+        queuedPipelineCaptures.delete(captureId);
+        inFlightPipelineCaptures.add(captureId);
+        try {
+          await runUnifiedPipeline(pipelineDeps, captureId, {
+            force,
+            trigger,
+          });
+        } catch (err) {
+          console.error(`[pipeline/run-batch] capture #${captureId} failed:`, err);
+        } finally {
+          inFlightPipelineCaptures.delete(captureId);
+        }
+      });
+    }
+  });
+
   app.post('/api/pipeline/run-all', async (req, res) => {
     const force = Boolean(req.body?.force);
     const mode = req.body?.mode === 'all' || force ? 'all' : 'pending';
@@ -3264,10 +3829,11 @@ async function start() {
     let skippedBusy = 0;
     const runs: Record<string, unknown>[] = [];
 
-    for (const c of targets) {
-      if (inFlightPipelineCaptures.has(c.capture_id)) {
+    const maxParallel = Math.min(3, Math.max(1, targets.length));
+    await runWithConcurrency(targets, maxParallel, async (c) => {
+      if (inFlightPipelineCaptures.has(c.capture_id) || queuedPipelineCaptures.has(c.capture_id)) {
         skippedBusy += 1;
-        continue;
+        return;
       }
       inFlightPipelineCaptures.add(c.capture_id);
       try {
@@ -3280,10 +3846,12 @@ async function start() {
         else if (!out.ok || out.run?.status === 'failed' || out.run?.status === 'blocked') failed += 1;
         else if (out.run?.status === 'partial') partial += 1;
         else completed += 1;
+      } catch {
+        failed += 1;
       } finally {
         inFlightPipelineCaptures.delete(c.capture_id);
       }
-    }
+    });
 
     res.json({
       ok: true,

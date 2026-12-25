@@ -5,8 +5,10 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { resolveConfinedCapturePath } from './server-capture.ts';
 import {
+  isThreadsUrl,
   persistHlsStreamWithFfmpeg,
   probeMediaFile,
+  resolveThreadsDirectVideoUrls,
   resolveYtDlpInvocation,
   YTDLP_VISUAL_VIDEO_FORMAT_SELECTOR,
   type MediaProbeInfo,
@@ -22,7 +24,7 @@ const ROOT = path.resolve(__dirname);
 const MODELS_DIR = path.resolve(process.env.HIKIDASHI_MODELS?.trim() || path.join(ROOT, 'data', 'models'));
 const TESS_CACHE_DIR = path.join(MODELS_DIR, 'tesseract');
 
-export const MAX_VIDEO_DOWNLOAD_BYTES = 100 * 1024 * 1024; // 100 MB
+export const MAX_VIDEO_DOWNLOAD_BYTES = 25 * 1024 * 1024; // 25 MB cap so heavy remote videos don't stall the server
 export const MAX_IMAGE_DOWNLOAD_BYTES = 20 * 1024 * 1024; // 20 MB
 const MAX_REDIRECTS = 5;
 const DOWNLOAD_TIMEOUT_MS = 30_000;
@@ -417,8 +419,8 @@ async function downloadVideoViaYtDlp(
       '--no-progress',
       '--socket-timeout', '20',
       '--retries', '1',
-      '--max-filesize', '95M',
-      '--download-sections', '*0:00-1:00',
+      '--max-filesize', '22M',
+      '--download-sections', '*0:00-0:45',
       '-f', YTDLP_VISUAL_VIDEO_FORMAT_SELECTOR,
       ...extraArgs,
       '-o', outTemplate,
@@ -648,59 +650,70 @@ async function extractVideoCandidates(
   videoPath: string,
   durationS: number,
   visualLabDir: string,
-  sourceId: number
+  sourceId: number,
+  opts?: { maxFrames?: number; samplingStrategy?: string }
 ): Promise<{ candidates: CandidateFrame[]; sceneChanges: number }> {
   const tmpPrefix = `tmp_s${sourceId}_`;
   cleanupPrefixFiles(visualLabDir, tmpPrefix);
 
   const candidates: CandidateFrame[] = [];
   let sceneChanges = 0;
+  const strategy = opts?.samplingStrategy === 'uniform' ? 'uniform' : 'scene_change';
+  const desiredFrames = Math.max(1, Math.min(30, Number(opts?.maxFrames) || MAX_KEPT_FRAMES));
 
   // Pass 1: Scene-change detection using FFmpeg select=gt(scene,0.22) + showinfo
-  const scenePattern = path.join(visualLabDir, `${tmpPrefix}sc_%03d.jpg`);
-  try {
-    const { stderr } = await execFileAsync(
-      'ffmpeg',
-      [
-        '-y',
-        '-hide_banner',
-        '-i', path.resolve(videoPath),
-        '-vf', `select='gt(scene,${SCENE_THRESHOLD})',scale='min(960,iw)':-2,showinfo`,
-        '-vsync', 'vfr',
-        '-frames:v', String(MAX_SCENE_CANDIDATES),
-        '-q:v', '3',
-        scenePattern,
-      ],
-      { timeout: FFMPEG_TIMEOUT_MS, maxBuffer: 2 * 1024 * 1024 }
-    );
-    const times: number[] = [];
-    const re = /pts_time:([0-9.]+)/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(stderr || '')) !== null) {
-      const t = Number(m[1]);
-      if (Number.isFinite(t) && t >= 0) times.push(t);
+  if (strategy !== 'uniform') {
+    const sceneLimit = Math.max(MAX_SCENE_CANDIDATES, desiredFrames + 4);
+    const scenePattern = path.join(visualLabDir, `${tmpPrefix}sc_%03d.jpg`);
+    try {
+      const { stderr } = await execFileAsync(
+        'ffmpeg',
+        [
+          '-y',
+          '-hide_banner',
+          '-i', path.resolve(videoPath),
+          '-vf', `select='gt(scene,${SCENE_THRESHOLD})',scale='min(960,iw)':-2,showinfo`,
+          '-vsync', 'vfr',
+          '-frames:v', String(sceneLimit),
+          '-q:v', '3',
+          scenePattern,
+        ],
+        { timeout: FFMPEG_TIMEOUT_MS, maxBuffer: 2 * 1024 * 1024 }
+      );
+      const times: number[] = [];
+      const re = /pts_time:([0-9.]+)/g;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(stderr || '')) !== null) {
+        const t = Number(m[1]);
+        if (Number.isFinite(t) && t >= 0) times.push(t);
+      }
+      const scFiles = fs
+        .readdirSync(visualLabDir)
+        .filter((f) => f.startsWith(`${tmpPrefix}sc_`) && f.endsWith('.jpg'))
+        .sort();
+      sceneChanges = scFiles.length;
+      for (let i = 0; i < scFiles.length; i++) {
+        const full = path.join(visualLabDir, scFiles[i]);
+        const atMs = Math.round((times[i] ?? 0) * 1000);
+        candidates.push({ tempPath: full, at_ms: atMs, sample_reason: 'scene_change' });
+      }
+    } catch {
+      // Scene-change extraction is best-effort; uniform pass below guarantees coverage.
     }
-    const scFiles = fs
-      .readdirSync(visualLabDir)
-      .filter((f) => f.startsWith(`${tmpPrefix}sc_`) && f.endsWith('.jpg'))
-      .sort();
-    sceneChanges = scFiles.length;
-    for (let i = 0; i < scFiles.length; i++) {
-      const full = path.join(visualLabDir, scFiles[i]);
-      const atMs = Math.round((times[i] ?? 0) * 1000);
-      candidates.push({ tempPath: full, at_ms: atMs, sample_reason: 'scene_change' });
-    }
-  } catch {
-    // Scene-change extraction is best-effort; uniform pass below guarantees coverage.
   }
 
   // Pass 2: Uniform interval sampling across video duration
   const uniformTimes: number[] = [];
   if (durationS > 0) {
-    const count = durationS <= 2.5 ? 2 : durationS <= 8 ? 4 : durationS <= 25 ? 6 : MAX_UNIFORM_CANDIDATES;
-    for (let i = 0; i < count; i++) {
-      const frac = 0.06 + (0.86 * i) / (count - 1);
-      uniformTimes.push(Math.round(durationS * frac * 100) / 100);
+    const defaultCount = durationS <= 2.5 ? 2 : durationS <= 8 ? 4 : durationS <= 25 ? 6 : MAX_UNIFORM_CANDIDATES;
+    const count = strategy === 'uniform' ? desiredFrames : Math.max(defaultCount, Math.min(24, desiredFrames));
+    if (count <= 1) {
+      uniformTimes.push(Math.round(durationS * 0.5 * 100) / 100);
+    } else {
+      for (let i = 0; i < count; i++) {
+        const frac = 0.04 + (0.9 * i) / (count - 1);
+        uniformTimes.push(Math.round(durationS * frac * 100) / 100);
+      }
     }
   } else {
     uniformTimes.push(0);
@@ -821,6 +834,9 @@ export async function processVisualIntelligence(
     manifest?: DiscoveredMediaManifest | null;
     previous: PreviousVisualAnalysis | null;
     force?: boolean;
+    maxFrames?: number;
+    samplingStrategy?: string;
+    runOcr?: boolean;
   }
 ): Promise<VisualAnalysisPayload> {
   const startedAt = Date.now();
@@ -974,7 +990,25 @@ export async function processVisualIntelligence(
           }
         }
       }
-      if (!acquiredPath) {
+      if (!acquiredPath && isThreadsUrl(targetUrl)) {
+        const resolved = await resolveThreadsDirectVideoUrls(targetUrl);
+        if (resolved.length > 0) {
+          const dl = await safeDownloadDirectVisual(resolved[0], opts.visualLabDir, source.id, 'video');
+          if (dl.ok) {
+            acquiredPath = dl.filePath;
+            storedMediaRef = dl.relPath;
+            isImage = false;
+            acqStatus = 'acquired';
+            acqMethod = 'threads_direct_mp4';
+            acqError = null;
+          } else {
+            acqStatus = dl.status;
+            acqMethod = 'threads_direct_mp4';
+            acqError = dl.reason;
+          }
+        }
+      }
+      if (!acquiredPath && !isThreadsUrl(targetUrl)) {
         const ytCandidate = YTDLP_PLATFORMS.has(platLower)
           ? targetUrl
           : manifest?.videoUrls.find((u) => /youtube|youtu\.be|vimeo|loom\.com|streamable\.com/i.test(u)) || null;
@@ -996,8 +1030,9 @@ export async function processVisualIntelligence(
       }
     }
 
-    // 3) Download up to 6 manifest image URLs (+ thumbnail fallback) for gallery/product/blog OCR
-    if (!acquiredPath) {
+    // 3) Download up to 6 manifest image URLs (+ thumbnail fallback) for gallery/product/blog OCR.
+    // On hybrid pages, download images even if a video was also acquired so Media Gallery shows both keyframes and page images.
+    if (!acquiredPath || hasManifestImages) {
       const imageCandidates: string[] = [];
       const seenImg = new Set<string>();
       const pushImg = (u: string | null | undefined) => {
@@ -1006,13 +1041,14 @@ export async function processVisualIntelligence(
         imageCandidates.push(u);
       };
       if (DIRECT_IMAGE_EXTS.has(ext)) pushImg(targetUrl);
+      const maxImgs = acquiredPath ? 4 : 6;
       for (const u of manifest?.imageUrls || []) {
-        if (imageCandidates.length >= 6) break;
+        if (imageCandidates.length >= maxImgs) break;
         pushImg(u);
       }
-      if (opts.thumbnailUrl) pushImg(opts.thumbnailUrl);
+      if (opts.thumbnailUrl && imageCandidates.length < maxImgs) pushImg(opts.thumbnailUrl);
 
-      for (let i = 0; i < Math.min(6, imageCandidates.length); i++) {
+      for (let i = 0; i < Math.min(maxImgs, imageCandidates.length); i++) {
         const imgDl = await safeDownloadDirectVisual(imageCandidates[i], opts.visualLabDir, source.id * 100 + i, 'image');
         if (imgDl.ok) {
           acquiredImagePaths.push(imgDl.filePath);
@@ -1024,7 +1060,7 @@ export async function processVisualIntelligence(
             acqMethod = manifest?.imageUrls.length ? 'manifest_images' : 'metadata_thumbnail';
             acqError = null;
           }
-        } else if (!acqError) {
+        } else if (!acqError && !acquiredPath) {
           acqError = imgDl.reason;
         }
       }
@@ -1116,9 +1152,30 @@ export async function processVisualIntelligence(
       return buildPreservedFailure('failed', acqStatus, acqMethod, msg);
     }
 
-    const extracted = await extractVideoCandidates(acquiredPath, durationS || 0, opts.visualLabDir, source.id);
+    const extracted = await extractVideoCandidates(acquiredPath, durationS || 0, opts.visualLabDir, source.id, {
+      maxFrames: opts.maxFrames,
+      samplingStrategy: opts.samplingStrategy,
+    });
     candidates = extracted.candidates;
     sceneChanges = extracted.sceneChanges;
+
+    // Also include up to 4 downloaded page/gallery images alongside video frames on hybrid pages
+    for (let i = 0; i < acquiredImagePaths.length; i++) {
+      const outPath = path.join(opts.visualLabDir, `${tmpPrefix}gal_${String(i).padStart(2, '0')}.jpg`);
+      try {
+        await execFileAsync(
+          'ffmpeg',
+          ['-y', '-hide_banner', '-loglevel', 'error', '-i', path.resolve(acquiredImagePaths[i]), '-frames:v', '1', '-vf', "scale='min(1280,iw)':-2", '-q:v', '2', outPath],
+          { timeout: 15_000, maxBuffer: 256 * 1024 }
+        );
+        if (fs.existsSync(outPath) && fs.statSync(outPath).size > 0) {
+          candidates.push({ tempPath: outPath, at_ms: -1, sample_reason: 'image_source' });
+        }
+      } catch {
+        // skip unreadable gallery image
+      }
+    }
+
     if (candidates.length === 0) {
       cleanupPrefixFiles(opts.visualLabDir, tmpPrefix);
       const msg = 'FFmpeg could not extract any frames from the video stream.';
@@ -1129,7 +1186,7 @@ export async function processVisualIntelligence(
       stage: 'sample_frames',
       status: 'ok',
       duration_ms: Date.now() - sampleT0,
-      detail: `Extracted ${candidates.length} candidate frame(s) (${sceneChanges} scene-change cuts, ${width || '?'}x${height || '?'}).`,
+      detail: `Extracted ${candidates.length} candidate frame(s) (${sceneChanges} scene-change cuts${acquiredImagePaths.length ? ` + ${acquiredImagePaths.length} page image(s)` : ''}, ${width || '?'}x${height || '?'}).`,
     });
   }
 
@@ -1165,19 +1222,20 @@ export async function processVisualIntelligence(
     }
   }
 
-  // Cap at MAX_KEPT_FRAMES by prioritizing scene-change frames & evenly thinning if needed
+  // Cap at frameLimit by prioritizing scene-change frames & evenly thinning if needed
+  const frameLimit = Math.max(1, Math.min(30, Number(opts.maxFrames) || MAX_KEPT_FRAMES));
   let selected = keptTemp;
-  if (keptTemp.length > MAX_KEPT_FRAMES) {
+  if (keptTemp.length > frameLimit) {
     const mustKeep = keptTemp.filter((k) => k.cand.sample_reason === 'scene_change');
-    if (mustKeep.length >= MAX_KEPT_FRAMES) {
+    if (mustKeep.length >= frameLimit) {
       selected = [];
-      for (let i = 0; i < MAX_KEPT_FRAMES; i++) {
-        selected.push(mustKeep[Math.round((i * (mustKeep.length - 1)) / (MAX_KEPT_FRAMES - 1))]);
+      for (let i = 0; i < frameLimit; i++) {
+        selected.push(mustKeep[Math.round((i * (mustKeep.length - 1)) / (frameLimit - 1))]);
       }
     } else {
       const picked = new Set(mustKeep);
       const rest = keptTemp.filter((k) => !picked.has(k));
-      const need = MAX_KEPT_FRAMES - picked.size;
+      const need = frameLimit - picked.size;
       for (let i = 0; i < need && i < rest.length; i++) {
         picked.add(rest[Math.round((i * Math.max(0, rest.length - 1)) / Math.max(1, need - 1))]);
       }
@@ -1234,7 +1292,7 @@ export async function processVisualIntelligence(
     let wordCount = 0;
     let detectedUrls: string[] = [];
 
-    if (!ff.item.metrics.is_blank) {
+    if (!ff.item.metrics.is_blank && opts.runOcr !== false) {
       try {
         const res = await runOcrOnFile(ff.absPath);
         ocrEngine = res.engine;

@@ -1,6 +1,11 @@
 import fs from 'node:fs';
 import { resolveConfinedCapturePath } from './server-capture.ts';
-import { classifyCaptureRecord, type CaptureLike } from './server-source-classifier.ts';
+import {
+  classifyCaptureRecord,
+  collectExternalMediaLinks,
+  computeDetectedModalities,
+  type CaptureLike,
+} from './server-source-classifier.ts';
 import { extractSourceMetadata, type MetadataPayload, type SourceForMetadata } from './server-metadata-extractor.ts';
 import { didCloudFallbackRunRecently } from './server-cloud-fallback.ts';
 import {
@@ -161,6 +166,16 @@ interface StageExecResult {
   provider?: string | null;
   manifest?: DiscoveredMediaManifest | null;
   mediaAcquiredVisual?: boolean;
+  hybridSignals?: {
+    hasProduct?: boolean;
+    wordCount?: number;
+    linksCount?: number;
+    hasVideo?: boolean;
+    hasAudio?: boolean;
+    hasImages?: boolean;
+    hasDocument?: boolean;
+    hasRepo?: boolean;
+  };
 }
 
 const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.avif']);
@@ -602,6 +617,10 @@ async function executeStageOnce(
       error_message: out.last_error || null,
       retryable: out.status === 'failed',
       mediaAcquiredVisual: Boolean(out.has_video),
+      hybridSignals: {
+        hasVideo: Boolean(out.has_video || manifest?.hasVideo),
+        hasAudio: Boolean(out.has_audio || out.audio_rel_path || (out.transcript && out.transcript.trim())),
+      },
     };
   }
 
@@ -675,6 +694,9 @@ async function executeStageOnce(
       output_summary: `Visual analysis ${out.status} (${out.kept_frames_count} frames, ${out.combined_ocr_text.length} OCR chars).`,
       error_message: out.last_error || null,
       retryable: out.status === 'failed',
+      hybridSignals: {
+        hasImages: Boolean(out.kept_frames_count > 0 || manifest?.hasImages),
+      },
     };
   }
 
@@ -762,6 +784,11 @@ async function executeStageOnce(
         !outcome.payload.provider?.startsWith('cloud_fallback:') &&
         (st === 'failed' || outcome.payload.http_status === 429 || (outcome.payload.http_status !== null && outcome.payload.http_status >= 500)),
       manifest: webManifest,
+      hybridSignals: {
+        hasProduct: Boolean(outcome.payload.structure_json?.product),
+        wordCount: outcome.payload.word_count,
+        linksCount: outcome.payload.links_json?.length || 0,
+      },
     };
   }
 
@@ -815,6 +842,12 @@ async function executeStageOnce(
       http_status: outcome.payload.http_status ?? null,
       provider: outcome.payload.provider ?? null,
       retryable: st === 'failed' || outcome.payload.http_status === 429 || (outcome.payload.http_status !== null && outcome.payload.http_status >= 500),
+      hybridSignals: {
+        hasRepo: outcome.payload.kind === 'repository',
+        hasDocument: outcome.payload.kind === 'document',
+        wordCount: outcome.payload.word_count,
+        linksCount: outcome.payload.links_json?.length || 0,
+      },
     };
   }
 
@@ -955,6 +988,16 @@ async function executeStagesForRun(
   let manifest1F: DiscoveredMediaManifest = createEmptyMediaManifest();
   let effectiveManifest: DiscoveredMediaManifest = createEmptyMediaManifest();
   let mediaAcquiredVisual = false;
+  const aggSignals = {
+    hasProduct: false,
+    wordCount: 0,
+    linksCount: 0,
+    hasVideo: false,
+    hasAudio: false,
+    hasImages: false,
+    hasDocument: false,
+    hasRepo: false,
+  };
 
   const runController = registerRunAbortController(runId);
   let cancelled = false;
@@ -1213,6 +1256,46 @@ async function executeStagesForRun(
         effectiveManifest = mergeMediaManifests(manifest1C, manifest1F);
       } else if (s === 'media' && res.mediaAcquiredVisual) {
         mediaAcquiredVisual = true;
+      }
+      if (res.hybridSignals) {
+        if (res.hybridSignals.hasProduct) aggSignals.hasProduct = true;
+        if (res.hybridSignals.hasVideo) aggSignals.hasVideo = true;
+        if (res.hybridSignals.hasAudio) aggSignals.hasAudio = true;
+        if (res.hybridSignals.hasImages) aggSignals.hasImages = true;
+        if (res.hybridSignals.hasDocument) aggSignals.hasDocument = true;
+        if (res.hybridSignals.hasRepo) aggSignals.hasRepo = true;
+        if (typeof res.hybridSignals.wordCount === 'number' && res.hybridSignals.wordCount > aggSignals.wordCount) {
+          aggSignals.wordCount = res.hybridSignals.wordCount;
+        }
+        if (typeof res.hybridSignals.linksCount === 'number' && res.hybridSignals.linksCount > aggSignals.linksCount) {
+          aggSignals.linksCount = res.hybridSignals.linksCount;
+        }
+      }
+      if (source && (s === 'metadata' || s === 'web' || s === 'media' || s === 'visual' || s === 'repo_doc')) {
+        const modalities = computeDetectedModalities({
+          sourceType: source.source_type,
+          platform: source.platform,
+          url: source.normalized_url || source.original_input || cap.original_url,
+          hasVideo: aggSignals.hasVideo || effectiveManifest.hasVideo,
+          hasAudio: aggSignals.hasAudio || effectiveManifest.hasAudio,
+          hasImages: aggSignals.hasImages || effectiveManifest.hasImages,
+          hasDocument: aggSignals.hasDocument || effectiveManifest.hasDocument,
+          hasRepo: aggSignals.hasRepo,
+          hasProduct: aggSignals.hasProduct,
+          wordCount: aggSignals.wordCount,
+          linksCount: aggSignals.linksCount,
+        });
+        const externalMediaLinks = collectExternalMediaLinks({
+          originalUrl: source.normalized_url || source.original_input || cap.original_url,
+          videoUrls: effectiveManifest.videoUrls,
+          audioUrls: effectiveManifest.audioUrls,
+        });
+        await deps.callBridge({
+          op: 'update_source_hybrid_signals',
+          source_id: source.id,
+          detected_modalities: modalities,
+          external_media_links: externalMediaLinks,
+        }).catch(() => {});
       }
 
       // Record auto-recovery if an earlier attempt logged an error and a retry succeeded

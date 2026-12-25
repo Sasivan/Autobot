@@ -602,7 +602,10 @@ export function classifyStage1Error(input: Stage1ErrorEventInput): ClassifiedSta
       lower.includes('unauthorized') ||
       lower.includes('forbidden') ||
       lower.includes('authentication required') ||
-      lower.includes('access denied')
+      lower.includes('access denied') ||
+      lower.includes('platform blocked anonymous') ||
+      lower.includes('redirected to the login page') ||
+      lower.includes('only works when logged-in')
     ) {
       const isReddit = lower.includes('reddit');
       const isSocial = isReddit || lower.includes('instagram') || lower.includes('linkedin') || lower.includes('twitter') || lower.includes('tiktok');
@@ -676,19 +679,22 @@ export function classifyStage1Error(input: Stage1ErrorEventInput): ClassifiedSta
       lower.includes('safety floor') ||
       lower.includes('free memory') ||
       lower.includes('no space left') ||
-      lower.includes('file_too_large')
+      lower.includes('file_too_large') ||
+      /exceeds\s+\d+(?:\.\d+)?\s*(?:mb|gb|kb)\s+size\s+limit/i.test(errMsg)
     ) {
+      const isFileCap = /exceeds\s+\d+(?:\.\d+)?\s*(?:mb|gb|kb)\s+size\s+limit/i.test(errMsg) || lower.includes('file_too_large');
       category = 'resource_limit';
-      errorCode = errCodeRaw === 'ENOSPC' ? 'DISK_FULL' : 'RESOURCE_LIMIT_EXCEEDED';
-      outcomeKind = 'failure';
-      severity = errCodeRaw === 'ENOSPC' ? 'critical' : 'high';
+      errorCode = errCodeRaw === 'ENOSPC' ? 'DISK_FULL' : isFileCap ? 'FILE_SIZE_LIMIT_EXCEEDED' : 'RESOURCE_LIMIT_EXCEEDED';
+      outcomeKind = isFileCap ? 'expected_control' : 'failure';
+      severity = errCodeRaw === 'ENOSPC' ? 'critical' : isFileCap ? 'low' : 'high';
       retryable = false;
-      rootCause = rootCause || 'Operation hit memory, disk space, or payload size safety limit.';
-      actionableHint = actionableHint || 'Reduce media/file size, free disk or RAM, and avoid concurrent heavy ML runs.';
+      rootCause = rootCause || (isFileCap ? 'Remote media file exceeds the configured download size limit.' : 'Operation hit memory, disk space, or payload size safety limit.');
+      actionableHint = actionableHint || (isFileCap ? 'Open or download the large video directly from the external link in the Media tab.' : 'Reduce media/file size, free disk or RAM, and avoid concurrent heavy ML runs.');
     }
     // 11. Missing dependencies / binaries
     else if (
       errCodeRaw === 'ENOENT' ||
+      /spawn\s+\S+\s+enoent/i.test(errMsg) ||
       lower.includes('cannot find module') ||
       lower.includes('binary missing') ||
       lower.includes('not installed') ||
@@ -784,7 +790,11 @@ export function classifyStage1Error(input: Stage1ErrorEventInput): ClassifiedSta
       actionableHint = actionableHint || 'No action needed for non-applicable sources; convert or upload manually if visual/media processing is desired.';
     }
     // 16b. Partial metadata outcome (low-severity informational state, not an unexpected exception)
-    else if (lower.includes('partial metadata via html_meta') || lower.includes('partial metadata via ')) {
+    else if (
+      lower.includes('partial metadata via html_meta') ||
+      lower.includes('partial metadata via ') ||
+      lower.includes('reused cached metadata (partial')
+    ) {
       category = 'insufficient_content';
       errorCode = 'PARTIAL_METADATA';
       outcomeKind = 'partial';

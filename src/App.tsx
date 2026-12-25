@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   CheckCircle2,
   ExternalLink,
@@ -7,9 +8,12 @@ import {
   Link2,
   Loader2,
   Menu,
+  Plus,
   RefreshCw,
   Search,
+  ShieldAlert,
   SlidersHorizontal,
+  Trash2,
   VideoOff,
   X,
   XCircle,
@@ -17,6 +21,9 @@ import {
 import { CaptureView } from './components/CaptureView';
 import { CaptureDetailView } from './components/CaptureDetailView';
 import { DetailView } from './components/DetailView';
+import { ExtractorView } from './components/ExtractorView';
+import { ExtractorDetailView } from './components/ExtractorDetailView';
+import { RecycleBinView } from './components/RecycleBinView';
 import { MediaLabView } from './components/MediaLabView';
 import { MetadataView } from './components/MetadataView';
 import { OfflineIndicator, PWAInstallButton, useOnlineStatus } from './components/PWAInstallButton';
@@ -40,7 +47,13 @@ import { EvidenceLabView } from './components/EvidenceLabView';
 import { ResourceManagementLabView } from './components/ResourceManagementLabView';
 import { ResearchLabView } from './components/ResearchLabView';
 import { RelationshipLabView } from './components/RelationshipLabView';
-import { AppSidebar, getActivePageLabel } from './components/AppSidebar';
+import { AppSidebar, getActivePageLabel, type AppViewKey } from './components/AppSidebar';
+import {
+  bootAndReconcileCaptures,
+  clearDeletedTombstone,
+  clearMirroredTrash,
+  mirrorCaptureRecord,
+} from './lib/captureStore';
 import {
   enqueueOfflineShare,
   formatDate,
@@ -53,6 +66,7 @@ import {
 import {
   RETRYABLE_STAGES,
   STAGE_META,
+  type CaptureSubmitResponse,
   type EnvStatus,
   type Facet,
   type HealthResponse,
@@ -63,11 +77,17 @@ import {
 } from './types';
 
 function parseRoute(pathname: string): {
-  view: 'library' | 'capture' | 'capture-detail' | 'sources' | 'metadata' | 'media-lab' | 'visual-lab' | 'web-lab' | 'repo-doc-lab' | 'understanding-lab' | 'pipeline-lab' | 'error-observatory' | 'discovery-lab' | 'entity-lab' | 'implicit-lab' | 'classification-lab' | 'registry-lab' | 'evidence-lab' | 'management-lab' | 'research-lab' | 'relationship-lab' | 'share' | 'detail' | 'resources' | 'stages';
+  view: AppViewKey;
   shortcode?: string;
   resourceId?: number;
   captureId?: number;
 } {
+  if (pathname === '/recycle-bin' || pathname === '/recycle-bin/' || pathname === '/extractor/trash' || pathname === '/extractor/trash/') {
+    return { view: 'recycle-bin' };
+  }
+  const extractorDetail = pathname.match(/^\/extractor\/(\d+)\/?$/);
+  if (extractorDetail) return { view: 'extractor-detail', captureId: Number(extractorDetail[1]) };
+  if (pathname === '/extractor' || pathname === '/extractor/') return { view: 'extractor' };
   const capDetail = pathname.match(/^\/(?:captures|capture)\/(\d+)\/?$/);
   if (capDetail) return { view: 'capture-detail', captureId: Number(capDetail[1]) };
   if (pathname === '/capture' || pathname === '/capture/') return { view: 'capture' };
@@ -120,6 +140,21 @@ export default function App() {
   const [collections, setCollections] = useState<Facet[]>([]);
   const [showEnv, setShowEnv] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [detailTitle, setDetailTitle] = useState<string | null>(null);
+  const [extractorRefreshNonce, setExtractorRefreshNonce] = useState(0);
+
+  // Universal navbar live status badges
+  const [pipelineActiveCount, setPipelineActiveCount] = useState(0);
+  const [unresolvedErrorCount, setUnresolvedErrorCount] = useState(0);
+  const [recycleBinCount, setRecycleBinCount] = useState(0);
+
+  // Universal + Add Link modal
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [addUrlsText, setAddUrlsText] = useState('');
+  const [addNoteText, setAddNoteText] = useState('');
+  const [addTagText, setAddTagText] = useState('');
+  const [addSubmitting, setAddSubmitting] = useState(false);
+  const [addModalError, setAddModalError] = useState<string | null>(null);
 
   // Filters
   const [q, setQ] = useState('');
@@ -264,6 +299,216 @@ export default function App() {
   useEffect(() => {
     void checkHealth(false);
   }, [checkHealth]);
+
+  const refreshNavbarBadges = useCallback(async () => {
+    try {
+      const [pipeRes, errRes, trashRes] = await Promise.all([
+        fetch('/api/pipeline'),
+        fetch('/api/error-observatory?include_synthetic=0&limit=1'),
+        fetch('/api/captures?trash=1&limit=1'),
+      ]);
+      if (pipeRes.ok) {
+        const pipeData = await pipeRes.json().catch(() => null);
+        if (pipeData) {
+          const running = Number(pipeData.summary?.running_runs || 0);
+          const activeIds = Array.isArray(pipeData.active_capture_ids) ? pipeData.active_capture_ids.length : 0;
+          setPipelineActiveCount(Math.max(running, activeIds));
+        }
+      }
+      if (errRes.ok) {
+        const errData = await errRes.json().catch(() => null);
+        if (errData?.summary?.production_health) {
+          const ph = errData.summary.production_health;
+          const unresolved =
+            Number(ph.open_operational_failures || 0) + Number(ph.blocked_external_count || 0);
+          setUnresolvedErrorCount(unresolved);
+        }
+      }
+      if (trashRes.ok) {
+        const trashData = await trashRes.json().catch(() => null);
+        if (trashData?.summary && typeof trashData.summary.recycle_bin_count === 'number') {
+          setRecycleBinCount(trashData.summary.recycle_bin_count);
+        } else if (Array.isArray(trashData?.captures)) {
+          setRecycleBinCount(trashData.captures.length);
+        }
+      }
+    } catch {
+      // keep last known badge counts on transient error
+    }
+  }, []);
+
+  // Purge expired recycle bin items, clear their mirrors/tombstones, then reconcile IndexedDB mirror
+  useEffect(() => {
+    void (async () => {
+      try {
+        const purgeRes = await fetch('/api/captures/recycle-bin/purge', { method: 'POST' });
+        if (purgeRes.ok) {
+          const purgeJson = (await purgeRes.json().catch(() => null)) as {
+            purged_items?: { id: number; capture_key: string; original_url: string | null }[];
+          } | null;
+          if (Array.isArray(purgeJson?.purged_items) && purgeJson.purged_items.length > 0) {
+            await clearMirroredTrash(purgeJson.purged_items);
+          }
+        }
+      } catch {
+        // ignore startup purge errors
+      }
+      await bootAndReconcileCaptures();
+    })();
+  }, []);
+
+  // Poll navbar live Pipeline Lab & Error Observatory badges
+  useEffect(() => {
+    void refreshNavbarBadges();
+    const timer = window.setInterval(() => {
+      void refreshNavbarBadges();
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [refreshNavbarBadges, route.view]);
+
+  const handleOpenAddModal = useCallback(() => {
+    setAddModalError(null);
+    setAddModalOpen(true);
+  }, []);
+
+  const handlePipelineActivity = useCallback(() => {
+    void refreshNavbarBadges();
+    setExtractorRefreshNonce((n) => n + 1);
+  }, [refreshNavbarBadges]);
+
+  const handleOpenExtractorDetail = useCallback((captureId: number) => {
+    navigate(`/extractor/${captureId}`);
+  }, [navigate]);
+
+  const handleBackToExtractor = useCallback(() => {
+    navigate('/extractor');
+  }, [navigate]);
+
+  const extractPastedUrls = (raw: string): string[] => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const addCandidate = (token: string) => {
+      let candidate = token.trim().replace(/^[<("'`\[]+|[>,.;!?)"'`\]]+$/g, '');
+      if (!candidate) return;
+      if (!/^https?:\/\//i.test(candidate) && /^[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(candidate)) {
+        candidate = `https://${candidate}`;
+      }
+      try {
+        const u = new URL(candidate);
+        if (u.protocol === 'http:' || u.protocol === 'https:') {
+          const normalized = u.toString();
+          if (!seen.has(normalized)) {
+            seen.add(normalized);
+            out.push(normalized);
+          }
+        }
+      } catch {
+        // ignore invalid token
+      }
+    };
+
+    // Split pasted text into lines/whitespace tokens first, and also pull glued http(s):// URLs.
+    const explicitMatches = raw.match(/https?:\/\/[^\s<>"'`]+/gi) || [];
+    for (const m of explicitMatches) {
+      // Handle rare pasted URLs concatenated without a space (e.g. ".../foohttps://...")
+      const splitGlued = m.split(/(?=https?:\/\/)/i);
+      for (const part of splitGlued) addCandidate(part);
+    }
+
+    // Fallback for bare domains without scheme (e.g. "github.com/ollama/ollama")
+    const stripped = raw.replace(/https?:\/\/[^\s<>"'`]+/gi, ' ');
+    for (const tok of stripped.split(/[\n\r\t,\s]+/)) {
+      if (tok.trim()) addCandidate(tok);
+    }
+    return out;
+  };
+
+  const detectedModalUrls = useMemo(() => extractPastedUrls(addUrlsText), [addUrlsText]);
+
+  const handleAddLinksSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (addSubmitting) return;
+    const parsedUrls = extractPastedUrls(addUrlsText);
+
+    if (parsedUrls.length === 0) {
+      setAddModalError('Enter at least one valid http:// or https:// URL.');
+      return;
+    }
+
+    setAddSubmitting(true);
+    setAddModalError(null);
+    const savedIds: number[] = [];
+    const failedErrors: string[] = [];
+
+    try {
+      const notesVal = addNoteText.trim() || undefined;
+      const tagVal = addTagText.trim() || undefined;
+
+      const results = await Promise.allSettled(
+        parsedUrls.map(async (targetUrl) => {
+          const res = await fetch('/api/captures/url', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              url: targetUrl,
+              notes: notesVal,
+              tag: tagVal,
+              source: 'web_form',
+            }),
+          });
+          const data = (await res.json().catch(() => ({}))) as CaptureSubmitResponse;
+          if (!res.ok || !data.capture?.id) {
+            throw new Error(data.error || `Failed to save URL (HTTP ${res.status}).`);
+          }
+          return data.capture;
+        })
+      );
+
+      for (const outcome of results) {
+        if (outcome.status === 'fulfilled') {
+          const cap = outcome.value;
+          if (!savedIds.includes(cap.id)) {
+            savedIds.push(cap.id);
+          }
+          clearDeletedTombstone(cap);
+          void mirrorCaptureRecord({ ...cap, latest_run_status: 'queued' });
+        } else {
+          failedErrors.push(
+            outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason)
+          );
+        }
+      }
+
+      if (savedIds.length === 0) {
+        setAddModalError(failedErrors[0] || 'Failed to save URLs.');
+        return;
+      }
+
+      // Enqueue all saved captures in one fast 202 request so server runs them in a safe parallel pool
+      await fetch('/api/pipeline/run-batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ capture_ids: savedIds, force: false, trigger: 'manual' }),
+      }).catch(() => undefined);
+
+      setAddUrlsText('');
+      setAddNoteText('');
+      setAddTagText('');
+      setAddModalOpen(false);
+      setExtractorRefreshNonce((n) => n + 1);
+      setPipelineActiveCount((c) => c + savedIds.length);
+      void refreshNavbarBadges();
+      if (savedIds.length === 1) {
+        navigate(`/extractor/${savedIds[0]}`);
+      } else {
+        navigate('/extractor');
+      }
+    } catch (err) {
+      setAddModalError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAddSubmitting(false);
+    }
+  };
 
   // Poll automatically when any item is still actively processing
   useEffect(() => {
@@ -450,7 +695,7 @@ export default function App() {
 
   const hasFilters = Boolean(q || tagFilter || collectionFilter || stateFilter);
 
-  const activePageMeta = getActivePageLabel(route.view);
+  const activePageMeta = getActivePageLabel(route.view, detailTitle);
 
   return (
     <div className="flex min-h-screen bg-[#151412] text-[#f4f1ec]">
@@ -473,11 +718,12 @@ export default function App() {
         healthOpen={showEnv}
         mobileOpen={mobileNavOpen}
         onMobileOpenChange={setMobileNavOpen}
+        recycleBinCount={recycleBinCount}
       />
 
       {/* Right Shell Column */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Minimal Contextual Top Bar */}
+        {/* Universal Top Navbar */}
         <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[#2b2722] bg-[#151412]/90 px-3 backdrop-blur-md sm:px-5">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
@@ -501,13 +747,109 @@ export default function App() {
               <div className="truncate text-[10px] font-medium uppercase tracking-wider text-[#847d73]">
                 {activePageMeta.section}
               </div>
-              <div className="truncate text-sm font-semibold text-[#f4f1ec]">
-                {activePageMeta.label}
+              <div className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-[#f4f1ec]">
+                {activePageMeta.breadcrumbRoot && activePageMeta.breadcrumbPath ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => navigate(activePageMeta.breadcrumbPath!)}
+                      className="shrink-0 text-[#9d9589] transition hover:text-[#e87a3d]"
+                    >
+                      {activePageMeta.breadcrumbRoot}
+                    </button>
+                    <span className="text-[#5b554d]">/</span>
+                    <span className="truncate">{activePageMeta.label}</span>
+                  </>
+                ) : (
+                  <span className="truncate">{activePageMeta.label}</span>
+                )}
               </div>
             </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            {/* + Add Link CTA */}
+            <button
+              type="button"
+              onClick={handleOpenAddModal}
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#e87a3d] px-2.5 py-1.5 text-xs font-semibold text-[#151412] transition hover:bg-[#f08b53] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e87a3d]/70 sm:px-3"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span className="sm:hidden">Add</span>
+              <span className="hidden sm:inline">Add Link</span>
+            </button>
+
+            {/* Pipeline Lab Live Status Button */}
+            <button
+              type="button"
+              onClick={() => navigate('/pipeline-lab')}
+              title="Pipeline Lab — Active Extraction Runs"
+              aria-label="Pipeline Lab"
+              className={`relative inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e87a3d]/70 ${
+                route.view === 'pipeline-lab'
+                  ? 'border-[#6ba4e8] bg-[#6ba4e8]/15 text-[#8fbef2]'
+                  : 'border-[#332f29] bg-[#1d1b18] text-[#b9b2a7] hover:border-[#6ba4e8]/60 hover:text-[#f4f1ec]'
+              }`}
+            >
+              <span className="relative flex h-3.5 w-3.5 items-center justify-center">
+                <Activity className="h-3.5 w-3.5" />
+                {pipelineActiveCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-2 w-2">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#60a5fa] opacity-80" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-[#60a5fa]" />
+                  </span>
+                )}
+              </span>
+              <span className="hidden md:inline">Pipeline</span>
+              {pipelineActiveCount > 0 && (
+                <span className="rounded bg-[#6ba4e8]/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#8fbef2] tabular-nums">
+                  {pipelineActiveCount}
+                </span>
+              )}
+            </button>
+
+            {/* Error Observatory Live Count Button */}
+            <button
+              type="button"
+              onClick={() => navigate('/error-observatory')}
+              title="Error Observatory — Diagnostics & Failures"
+              aria-label="Error Observatory"
+              className={`relative inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e87a3d]/70 ${
+                route.view === 'error-observatory'
+                  ? 'border-[#d45a4f] bg-[#d45a4f]/15 text-[#ef877d]'
+                  : 'border-[#332f29] bg-[#1d1b18] text-[#b9b2a7] hover:border-[#d45a4f]/60 hover:text-[#f4f1ec]'
+              }`}
+            >
+              <ShieldAlert className={`h-3.5 w-3.5 ${unresolvedErrorCount > 0 ? 'text-[#ef877d]' : ''}`} />
+              <span className="hidden md:inline">Errors</span>
+              {unresolvedErrorCount > 0 && (
+                <span className="rounded bg-[#d45a4f]/25 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#ef877d] tabular-nums">
+                  {unresolvedErrorCount}
+                </span>
+              )}
+            </button>
+
+            {/* Recycle Bin Button */}
+            <button
+              type="button"
+              onClick={() => navigate('/recycle-bin')}
+              title="Recycle Bin — Deleted Captures & Auto-Delete Policy"
+              aria-label="Recycle Bin"
+              className={`relative inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e87a3d]/70 ${
+                route.view === 'recycle-bin'
+                  ? 'border-[#e87a3d] bg-[#e87a3d]/15 text-[#e87a3d]'
+                  : 'border-[#332f29] bg-[#1d1b18] text-[#b9b2a7] hover:border-[#e87a3d]/60 hover:text-[#f4f1ec]'
+              }`}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span className="hidden lg:inline">Bin</span>
+              {recycleBinCount > 0 && (
+                <span className="rounded bg-[#e87a3d]/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#f3a072] tabular-nums">
+                  {recycleBinCount}
+                </span>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => {
@@ -524,7 +866,7 @@ export default function App() {
               }`}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Health</span>
+              <span className="hidden xl:inline">Health</span>
             </button>
             <div className="lg:hidden">
               <PWAInstallButton />
@@ -703,7 +1045,28 @@ export default function App() {
 
       {/* Main Content Router */}
       <main id="main-content" className="min-w-0 flex-1">
-        {route.view === 'capture' ? (
+        {route.view === 'extractor' ? (
+          <ExtractorView
+            onOpenDetail={handleOpenExtractorDetail}
+            onOpenAddLink={handleOpenAddModal}
+            onOpenRecycleBin={() => navigate('/recycle-bin')}
+            refreshNonce={extractorRefreshNonce}
+          />
+        ) : route.view === 'recycle-bin' ? (
+          <RecycleBinView
+            onBackToExtractor={handleBackToExtractor}
+            onOpenDetail={handleOpenExtractorDetail}
+            onCountChange={setRecycleBinCount}
+          />
+        ) : route.view === 'extractor-detail' && route.captureId ? (
+          <ExtractorDetailView
+            captureId={route.captureId}
+            onBack={handleBackToExtractor}
+            onTitleChange={setDetailTitle}
+            onOpenCapture={handleOpenExtractorDetail}
+            onPipelineActivity={handlePipelineActivity}
+          />
+        ) : route.view === 'capture' ? (
           <CaptureView
             onOpenReel={(sc) => navigate(`/item/${encodeURIComponent(sc)}`)}
           />
@@ -1089,6 +1452,122 @@ export default function App() {
         )}
       </main>
       </div>
+
+      {/* Universal + Add Link Modal */}
+      {addModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="add-link-modal-title"
+          onClick={() => !addSubmitting && setAddModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl border border-[#332f29] bg-[#1d1b18] p-5 shadow-2xl sm:p-6"
+          >
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <div>
+                <h2 id="add-link-modal-title" className="text-base font-semibold text-[#f4f1ec]">
+                  Add Link to Extractor
+                </h2>
+                <p className="mt-0.5 text-xs text-[#847d73]">
+                  Paste one or more URLs (articles, Reddit, social posts, products, GitHub, videos). Extraction begins immediately.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={addSubmitting}
+                onClick={() => setAddModalOpen(false)}
+                className="rounded-lg p-1 text-[#847d73] hover:bg-[#151412] hover:text-[#f4f1ec]"
+                aria-label="Close modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleAddLinksSubmit(e)} className="space-y-3.5">
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-[#d8d1c7]">
+                    URL(s) — paste one or many
+                  </label>
+                  {detectedModalUrls.length > 0 && (
+                    <span className="text-[11px] font-medium text-[#e87a3d]">
+                      {detectedModalUrls.length} URL{detectedModalUrls.length === 1 ? '' : 's'} detected
+                      {detectedModalUrls.length > 1 ? ' · parallel queue' : ''}
+                    </span>
+                  )}
+                </div>
+                <textarea
+                  rows={4}
+                  autoFocus
+                  value={addUrlsText}
+                  onChange={(e) => setAddUrlsText(e.target.value)}
+                  placeholder="https://www.reddit.com/r/...&#10;https://example.com/article"
+                  className="w-full rounded-xl border border-[#332f29] bg-[#151412] p-3 font-mono text-xs text-[#f4f1ec] placeholder:text-[#6f685f] outline-none transition focus:border-[#e87a3d]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#b9b2a7]">
+                    Tag (optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={addTagText}
+                    onChange={(e) => setAddTagText(e.target.value)}
+                    placeholder="e.g. research, shopping"
+                    className="w-full rounded-xl border border-[#332f29] bg-[#151412] px-3 py-2 text-xs text-[#f4f1ec] placeholder:text-[#6f685f] outline-none focus:border-[#e87a3d]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#b9b2a7]">
+                    Note (optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={addNoteText}
+                    onChange={(e) => setAddNoteText(e.target.value)}
+                    placeholder="Why you saved this"
+                    className="w-full rounded-xl border border-[#332f29] bg-[#151412] px-3 py-2 text-xs text-[#f4f1ec] placeholder:text-[#6f685f] outline-none focus:border-[#e87a3d]"
+                  />
+                </div>
+              </div>
+
+              {addModalError && (
+                <div className="rounded-xl border border-[#d45a4f]/40 bg-[#d45a4f]/10 px-3 py-2 text-xs text-[#ef877d]">
+                  {addModalError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={addSubmitting}
+                  onClick={() => setAddModalOpen(false)}
+                  className="rounded-xl border border-[#332f29] bg-[#151412] px-4 py-2 text-xs font-medium text-[#b9b2a7] hover:text-[#f4f1ec]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={addSubmitting || detectedModalUrls.length === 0}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#e87a3d] px-4 py-2 text-xs font-semibold text-[#151412] transition hover:bg-[#f08b53] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {addSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {addSubmitting
+                    ? 'Saving & Queueing...'
+                    : detectedModalUrls.length > 1
+                      ? `Save & Extract All (${detectedModalUrls.length})`
+                      : 'Save & Extract'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       <OfflineIndicator queuedCount={queuedCount} />
     </div>

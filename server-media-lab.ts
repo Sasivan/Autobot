@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,11 +24,12 @@ const WHISPER_CACHE_DIR = path.join(MODELS_DIR, 'transformers', 'Xenova', 'whisp
 const ASR_MODEL = process.env.HIKIDASHI_NODE_ASR_MODEL?.trim() || 'Xenova/whisper-tiny';
 
 export const MAX_MEDIA_DOWNLOAD_BYTES = 100 * 1024 * 1024; // 100 MB cap
+export const HEAVY_VIDEO_SKIP_BYTES = 25 * 1024 * 1024; // 25 MB cap before skipping full remote video downloads
 const MAX_REDIRECTS = 5;
 const DOWNLOAD_TIMEOUT_MS = 30_000;
 const YTDLP_TIMEOUT_MS = 60_000;
 const FFPROBE_TIMEOUT_MS = 20_000;
-const FFMPEG_TIMEOUT_MS = 60_000;
+const FFMPEG_TIMEOUT_MS = 45_000;
 const DIAG_CACHE_MS = 60_000;
 const USER_AGENT = 'ReelVault-MediaLab/1.0 (+https://github.com/spanthetree/hikidashi)';
 
@@ -470,9 +472,17 @@ async function safeDownloadDirectMedia(
   }
 
   const contentLength = Number(res.headers.get('content-length') || '0');
-  if (Number.isFinite(contentLength) && contentLength > MAX_MEDIA_DOWNLOAD_BYTES) {
+  const isVideoStream = contentType.startsWith('video/') || /\.(?:mp4|mov|webm|mkv)(?:[?#]|$)/i.test(currentUrl);
+  const sizeCap = isVideoStream ? HEAVY_VIDEO_SKIP_BYTES : MAX_MEDIA_DOWNLOAD_BYTES;
+  if (Number.isFinite(contentLength) && contentLength > sizeCap) {
     await res.body?.cancel().catch(() => {});
-    return { ok: false, status: 'failed', reason: `Remote file exceeds ${Math.round(MAX_MEDIA_DOWNLOAD_BYTES / (1024 * 1024))} MB limit.` };
+    return {
+      ok: false,
+      status: 'unavailable',
+      reason: isVideoStream
+        ? `Skipped heavy full-resolution video download (${Math.round(contentLength / (1024 * 1024))} MB > ${Math.round(HEAVY_VIDEO_SKIP_BYTES / (1024 * 1024))} MB); external playback link preserved.`
+        : `Remote file exceeds ${Math.round(sizeCap / (1024 * 1024))} MB limit.`,
+    };
   }
 
   const urlExt = (() => {
@@ -503,9 +513,13 @@ async function safeDownloadDirectMedia(
       if (done) break;
       if (!value) continue;
       total += value.byteLength;
-      if (total > MAX_MEDIA_DOWNLOAD_BYTES) {
+      if (total > sizeCap) {
         await reader.cancel().catch(() => {});
-        throw new Error(`Downloaded stream exceeded ${Math.round(MAX_MEDIA_DOWNLOAD_BYTES / (1024 * 1024))} MB limit.`);
+        throw new Error(
+          isVideoStream
+            ? `Skipped heavy remote video stream (>${Math.round(HEAVY_VIDEO_SKIP_BYTES / (1024 * 1024))} MB); external playback link preserved.`
+            : `Downloaded stream exceeded ${Math.round(sizeCap / (1024 * 1024))} MB limit.`
+        );
       }
       ws.write(Buffer.from(value));
     }
@@ -568,6 +582,31 @@ async function downloadViaYtDlp(
     return { ok: false, status: 'failed', reason: check.reason };
   }
 
+  // yt-dlp does not support threads.com / threads.net natively; resolve progressive MP4 directly.
+  if (isThreadsUrl(check.url.toString())) {
+    const resolved = await resolveThreadsDirectVideoUrls(check.url.toString());
+    if (resolved.length === 0) {
+      return {
+        ok: false,
+        status: 'unavailable',
+        reason: 'No video stream found in this Threads post (it may be text or image-only, or require login).',
+      };
+    }
+    const prefix = options.filePrefix || `source_${sourceId}_ytdlp`;
+    fs.mkdirSync(mediaLabDir, { recursive: true });
+    const directRes = await downloadDirectToAttachmentDir(resolved[0], mediaLabDir, prefix, 'video');
+    if (directRes.ok) {
+      return {
+        ok: true,
+        filePath: directRes.filePath,
+        relPath: directRes.filename,
+        sizeBytes: directRes.bytes,
+        method: 'threads_direct_mp4',
+      };
+    }
+    return { ok: false, status: 'failed', reason: directRes.reason };
+  }
+
   fs.mkdirSync(mediaLabDir, { recursive: true });
   const prefix = options.filePrefix || `source_${sourceId}_ytdlp`;
   // Clean up any stale temp files for this source prefix before running
@@ -602,7 +641,7 @@ async function downloadViaYtDlp(
   };
 
   const formatSelector = options.formatSelector || YTDLP_ASR_AUDIO_FORMAT_SELECTOR;
-  const maxFilesize = options.maxFilesize || '30M';
+  const maxFilesize = options.maxFilesize || '25M';
   const baseExtra = options.extraArgs || [];
 
   const runYtDlp = async (extraArgs: string[] = []): Promise<{ ok: true } | { ok: false; stderr: string; message: string }> => {
@@ -743,10 +782,10 @@ export async function persistHlsStreamWithFfmpeg(
     const args = [
       '-y', '-hide_banner', '-loglevel', 'error',
       '-i', check.url.toString(),
-      ...(clip60 ? ['-t', '60'] : []),
+      ...(clip60 ? ['-t', '60'] : ['-t', '120']),
       '-c', 'copy',
       '-bsf:a', 'aac_adtstoasc',
-      '-fs', '95M',
+      '-fs', '24M',
       tmpPath,
     ];
     try {
@@ -942,12 +981,12 @@ export async function processMediaIntelligence(
 
   const targetUrl = source.normalized_url || source.original_input;
   if (!acquiredPath && !acqError && source.capture_input_kind === 'url' && targetUrl) {
-    // 1) Try direct audio/HLS/video URLs from manifest or target URL first
+    // 1) Prioritize lightweight audio tracks first, then short/capped HLS/video streams (heavy >25MB video streams skipped automatically)
     const hlsUrls = (manifest?.videoUrls || []).filter((u) => /\.m3u8(?:[?#]|$)/i.test(u));
     const nonHlsVideoUrls = (manifest?.videoUrls || []).filter((u) => !/\.m3u8(?:[?#]|$)/i.test(u));
     const manifestDirectCandidates = [
-      ...(isDirectMediaUrl(targetUrl) ? [targetUrl] : []),
       ...(manifest?.audioUrls || []),
+      ...(isDirectMediaUrl(targetUrl) ? [targetUrl] : []),
       ...hlsUrls,
       ...nonHlsVideoUrls,
     ];
@@ -1311,14 +1350,36 @@ export async function processMediaIntelligence(
         }
       } catch (err) {
         partialError = `Whisper transcription failed: ${(err instanceof Error ? err.message : String(err)).slice(0, 220)}`;
-        asrStatus = 'failed';
-        asrModel = ASR_MODEL;
-        stageLog.push({
-          stage: 'transcribe',
-          status: 'failed',
-          duration_ms: Date.now() - asrT0,
-          detail: partialError,
-        });
+        if (targetUrl) {
+          try {
+            const sub = await fetchYouTubeAutoSubtitlesText(targetUrl, opts.mediaLabDir, source.id);
+            if (sub && sub.trim()) {
+              transcript = sub.trim();
+              segments = [[0, 0, transcript]];
+              asrStatus = 'transcribed';
+              asrModel = 'subtitles_fallback';
+              partialError = null;
+              stageLog.push({
+                stage: 'transcribe',
+                status: 'ok',
+                duration_ms: Date.now() - asrT0,
+                detail: `Extracted subtitles (${transcript.length} chars) as fallback.`,
+              });
+            }
+          } catch {
+            // ignore subtitle extraction fallback error
+          }
+        }
+        if (!transcript) {
+          asrStatus = 'failed';
+          asrModel = ASR_MODEL;
+          stageLog.push({
+            stage: 'transcribe',
+            status: 'failed',
+            duration_ms: Date.now() - asrT0,
+            detail: partialError || 'Whisper transcription failed.',
+          });
+        }
       }
     }
   }
@@ -1358,3 +1419,650 @@ export async function processMediaIntelligence(
     last_checked_at: checkedAt,
   };
 }
+
+// ============================================================================
+// Manual Per-Item Media Download, Persistence & Delete Helpers
+// ============================================================================
+
+export type ManualMediaType = 'video' | 'audio' | 'image';
+
+export interface SavedMediaItem {
+  id: string;
+  source_id: number;
+  url: string;
+  media_type: ManualMediaType;
+  filename: string;
+  local_url: string;
+  label: string;
+  mime_type: string;
+  bytes: number;
+  width: number | null;
+  height: number | null;
+  duration_seconds: number | null;
+  method: string;
+  downloaded_at: number;
+}
+
+export interface SavedMediaManifest {
+  items: SavedMediaItem[];
+  deleted_filenames: string[];
+  deleted_audio_wav?: boolean;
+}
+
+const MANUAL_IMAGE_EXT_BY_CT: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'image/avif': '.avif',
+  'image/bmp': '.bmp',
+};
+
+const MANUAL_ALLOWED_EXTS = new Set([
+  '.mp4', '.m4v', '.webm', '.mov', '.mkv', '.avi',
+  '.mp3', '.wav', '.m4a', '.aac', '.ogg', '.opus', '.flac',
+  '.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif', '.bmp',
+]);
+
+const EXT_TO_MIME: Record<string, string> = {
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.mkv': 'video/x-matroska',
+  '.avi': 'video/x-msvideo',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.ogg': 'audio/ogg',
+  '.opus': 'audio/opus',
+  '.flac': 'audio/flac',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.avif': 'image/avif',
+  '.bmp': 'image/bmp',
+};
+
+function manualManifestPath(mediaLabDir: string, sourceId: number): string {
+  return path.resolve(mediaLabDir, 'manual_manifests', `source_${sourceId}.json`);
+}
+
+function sourceAttachmentsDir(mediaLabDir: string, sourceId: number): string {
+  return path.resolve(mediaLabDir, 'attachments', `source_${sourceId}`);
+}
+
+function resolveConfinedAttachmentFile(mediaLabDir: string, sourceId: number, filename: string): string | null {
+  if (!filename || filename.includes('\0') || filename.includes('/') || filename.includes('\\') || filename.includes('..')) {
+    return null;
+  }
+  const baseDir = sourceAttachmentsDir(mediaLabDir, sourceId);
+  const abs = path.resolve(baseDir, filename);
+  if (!abs.startsWith(baseDir + path.sep)) return null;
+  return abs;
+}
+
+export function readSavedMediaManifest(mediaLabDir: string, sourceId: number): SavedMediaManifest {
+  const mPath = manualManifestPath(mediaLabDir, sourceId);
+  try {
+    if (!fs.existsSync(mPath)) {
+      return { items: [], deleted_filenames: [] };
+    }
+    const raw = JSON.parse(fs.readFileSync(mPath, 'utf8'));
+    return {
+      items: Array.isArray(raw?.items) ? raw.items : [],
+      deleted_filenames: Array.isArray(raw?.deleted_filenames)
+        ? raw.deleted_filenames.map((f: unknown) => String(f || '')).filter(Boolean)
+        : [],
+      deleted_audio_wav: Boolean(raw?.deleted_audio_wav),
+    };
+  } catch {
+    return { items: [], deleted_filenames: [] };
+  }
+}
+
+export function writeSavedMediaManifest(mediaLabDir: string, sourceId: number, manifest: SavedMediaManifest): void {
+  const mPath = manualManifestPath(mediaLabDir, sourceId);
+  fs.mkdirSync(path.dirname(mPath), { recursive: true });
+  const tmpPath = `${mPath}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(manifest, null, 2), 'utf8');
+  fs.renameSync(tmpPath, mPath);
+}
+
+export function getSavedMediaItems(
+  mediaLabDir: string,
+  sourceId: number
+): { items: SavedMediaItem[]; deleted_filenames: string[]; deleted_audio_wav: boolean } {
+  const manifest = readSavedMediaManifest(mediaLabDir, sourceId);
+  const aliveItems = manifest.items.filter((item) => {
+    const abs = resolveConfinedAttachmentFile(mediaLabDir, sourceId, item.filename);
+    return Boolean(abs && fs.existsSync(abs));
+  });
+  return {
+    items: aliveItems,
+    deleted_filenames: manifest.deleted_filenames,
+    deleted_audio_wav: Boolean(manifest.deleted_audio_wav),
+  };
+}
+
+function makeManualItemId(mediaType: ManualMediaType, url: string): string {
+  return crypto.createHash('sha256').update(`${mediaType}:${url.trim()}`).digest('hex').slice(0, 16);
+}
+
+function defaultExtForType(mediaType: ManualMediaType): string {
+  if (mediaType === 'image') return '.jpg';
+  if (mediaType === 'audio') return '.m4a';
+  return '.mp4';
+}
+
+function isProbablyHlsUrl(rawUrl: string): boolean {
+  return /\.m3u8(?:[?#]|$)/i.test(rawUrl);
+}
+
+export function isThreadsUrl(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, '');
+    return host === 'threads.com' || host === 'threads.net' || host.endsWith('.threads.com') || host.endsWith('.threads.net');
+  } catch {
+    return false;
+  }
+}
+
+function unescapeEmbeddedMediaUrl(raw: string): string {
+  return raw
+    .replace(/\\\//g, '/')
+    .replace(/\\u0026/gi, '&')
+    .replace(/\\u003d/gi, '=')
+    .replace(/&amp;/gi, '&')
+    .trim();
+}
+
+export async function resolveThreadsDirectVideoUrls(rawUrl: string): Promise<string[]> {
+  let currentUrl = rawUrl;
+  let html = '';
+
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const check = await validatePublicTargetUrl(currentUrl);
+    if (!check.ok) return [];
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20_000);
+    try {
+      const response = await fetch(check.url.toString(), {
+        method: 'GET',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: {
+          // Threads serves full server-rendered post JSON (including progressive video_versions) to link-preview crawlers.
+          'User-Agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+          Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
+        },
+      });
+      if (response.status >= 300 && response.status < 400) {
+        const loc = response.headers.get('location');
+        await response.body?.cancel().catch(() => {});
+        if (!loc) return [];
+        currentUrl = new URL(loc, check.url).toString();
+        continue;
+      }
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        return [];
+      }
+      html = await response.text();
+      break;
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  if (!html) return [];
+
+  const urls: string[] = [];
+  const seen = new Set<string>();
+  const pushUrl = (candidate: string | null | undefined) => {
+    if (!candidate) return;
+    const cleaned = unescapeEmbeddedMediaUrl(candidate);
+    if (!/^https?:\/\//i.test(cleaned) || seen.has(cleaned)) return;
+    seen.add(cleaned);
+    urls.push(cleaned);
+  };
+
+  // 1. Parse embedded Threads JSON video_versions arrays (progressive MP4 URLs on cdninstagram.com)
+  const vvRegex = /"video_versions"\s*:\s*\[(\{[^\]]*\})\]/gi;
+  let match: RegExpExecArray | null;
+  while ((match = vvRegex.exec(html)) !== null) {
+    const rawArr = `[${match[1]}]`;
+    try {
+      const parsed = JSON.parse(rawArr) as Array<{ type?: number; url?: string }>;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        // Prefer type 101 (standard progressive MP4)
+        const preferred = parsed.find((v) => v?.type === 101 && typeof v.url === 'string') || parsed[0];
+        if (preferred?.url) pushUrl(preferred.url);
+      }
+    } catch {
+      // Fallback regex if JSON chunk has escaped quotes or extra fields
+      const urlHit = match[1].match(/"url"\s*:\s*"(https?:\\?\/\\?\/[^"]+)"/i);
+      if (urlHit?.[1]) pushUrl(urlHit[1]);
+    }
+  }
+
+  // 2. Fallback OpenGraph video meta tags
+  const ogRegex = /<meta[^>]+(?:property|name)=["']og:video(?::secure_url|:url)?["'][^>]+content=["'](https?:\/\/[^"']+)["']/gi;
+  while ((match = ogRegex.exec(html)) !== null) {
+    pushUrl(match[1]);
+  }
+  const ogRevRegex = /<meta[^>]+content=["'](https?:\/\/[^"']+)["'][^>]+(?:property|name)=["']og:video(?::secure_url|:url)?["']/gi;
+  while ((match = ogRevRegex.exec(html)) !== null) {
+    pushUrl(match[1]);
+  }
+
+  return urls;
+}
+
+function isProbablyPlatformPageUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl);
+    const host = u.hostname.toLowerCase().replace(/^www\./, '');
+    const ext = path.extname(u.pathname.toLowerCase());
+    if (MANUAL_ALLOWED_EXTS.has(ext)) return false;
+    return (
+      host.includes('youtube.com') ||
+      host === 'youtu.be' ||
+      host.includes('instagram.com') ||
+      host.includes('tiktok.com') ||
+      host.includes('vimeo.com') ||
+      host.includes('reddit.com') ||
+      host === 'redd.it' ||
+      host.includes('threads.net') ||
+      host.includes('threads.com') ||
+      host === 'x.com' ||
+      host.includes('twitter.com') ||
+      host.includes('facebook.com') ||
+      host.includes('fb.watch') ||
+      host.includes('dailymotion.com') ||
+      host.includes('twitch.tv') ||
+      host.includes('soundcloud.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function downloadDirectToAttachmentDir(
+  rawUrl: string,
+  attachDir: string,
+  baseName: string,
+  mediaType: ManualMediaType
+): Promise<
+  | { ok: true; filePath: string; filename: string; bytes: number; mimeType: string; method: string }
+  | { ok: false; shouldTryYtDlp: boolean; reason: string }
+> {
+  let currentUrl = rawUrl;
+  let res: Response | null = null;
+  let originReferer = '';
+  try {
+    originReferer = `${new URL(rawUrl).origin}/`;
+  } catch {
+    originReferer = '';
+  }
+
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const check = await validatePublicTargetUrl(currentUrl);
+    if (!check.ok) {
+      return { ok: false, shouldTryYtDlp: false, reason: check.reason };
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45_000);
+    try {
+      const acceptHeader =
+        mediaType === 'image'
+          ? 'image/*,*/*;q=0.8'
+          : mediaType === 'audio'
+            ? 'audio/*,video/*,*/*;q=0.5'
+            : 'video/*,audio/*,*/*;q=0.5';
+      const headers: Record<string, string> = {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        Accept: acceptHeader,
+      };
+      if (originReferer) headers.Referer = originReferer;
+      const response = await fetch(check.url.toString(), {
+        method: 'GET',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers,
+      });
+      if (response.status >= 300 && response.status < 400) {
+        const loc = response.headers.get('location');
+        await response.body?.cancel().catch(() => {});
+        if (!loc) return { ok: false, shouldTryYtDlp: false, reason: `Redirect HTTP ${response.status} missing Location.` };
+        currentUrl = new URL(loc, check.url).toString();
+        continue;
+      }
+      res = response;
+      break;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return { ok: false, shouldTryYtDlp: mediaType !== 'image', reason: `Download failed: ${msg.slice(0, 180)}` };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  if (!res) return { ok: false, shouldTryYtDlp: false, reason: `Too many redirects (max ${MAX_REDIRECTS}).` };
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => {});
+    return {
+      ok: false,
+      shouldTryYtDlp: mediaType !== 'image' && (res.status === 401 || res.status === 403 || res.status === 404),
+      reason: `Remote server returned HTTP ${res.status}.`,
+    };
+  }
+
+  const contentType = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (contentType.startsWith('text/html') || contentType.startsWith('application/json') || contentType.startsWith('text/plain')) {
+    await res.body?.cancel().catch(() => {});
+    return {
+      ok: false,
+      shouldTryYtDlp: mediaType !== 'image',
+      reason: `URL returned ${contentType} instead of a media file.`,
+    };
+  }
+
+  const contentLength = Number(res.headers.get('content-length') || '0');
+  if (Number.isFinite(contentLength) && contentLength > MAX_MEDIA_DOWNLOAD_BYTES) {
+    await res.body?.cancel().catch(() => {});
+    return {
+      ok: false,
+      shouldTryYtDlp: false,
+      reason: `File exceeds ${Math.round(MAX_MEDIA_DOWNLOAD_BYTES / (1024 * 1024))} MB download limit.`,
+    };
+  }
+
+  const urlExt = (() => {
+    try {
+      const e = path.extname(new URL(currentUrl).pathname.toLowerCase());
+      return MANUAL_ALLOWED_EXTS.has(e) ? e : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  const ext =
+    CONTENT_TYPE_TO_EXT[contentType] ||
+    MANUAL_IMAGE_EXT_BY_CT[contentType] ||
+    urlExt ||
+    defaultExtForType(mediaType);
+
+  const filename = `${baseName}${ext}`;
+  const finalPath = path.resolve(attachDir, filename);
+  if (!finalPath.startsWith(path.resolve(attachDir) + path.sep)) {
+    await res.body?.cancel().catch(() => {});
+    return { ok: false, shouldTryYtDlp: false, reason: 'Invalid storage path.' };
+  }
+  const partPath = `${finalPath}.part`;
+
+  fs.mkdirSync(attachDir, { recursive: true });
+  const ws = fs.createWriteStream(partPath);
+  let total = 0;
+
+  try {
+    if (!res.body) throw new Error('Empty response body.');
+    const reader = res.body.getReader();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > MAX_MEDIA_DOWNLOAD_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw new Error(`File exceeded ${Math.round(MAX_MEDIA_DOWNLOAD_BYTES / (1024 * 1024))} MB download limit.`);
+      }
+      ws.write(Buffer.from(value));
+    }
+    await new Promise<void>((resolve, reject) => {
+      ws.on('finish', resolve);
+      ws.on('error', reject);
+      ws.end();
+    });
+    if (total === 0) throw new Error('Downloaded file was empty.');
+    fs.renameSync(partPath, finalPath);
+    const mimeType =
+      (contentType && contentType !== 'application/octet-stream' ? contentType : '') ||
+      EXT_TO_MIME[ext] ||
+      (mediaType === 'image' ? 'image/jpeg' : mediaType === 'audio' ? 'audio/mp4' : 'video/mp4');
+    return { ok: true, filePath: finalPath, filename, bytes: total, mimeType, method: 'direct_http' };
+  } catch (err) {
+    ws.destroy();
+    try {
+      if (fs.existsSync(partPath)) fs.unlinkSync(partPath);
+    } catch {
+      // ignore
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    return { ok: false, shouldTryYtDlp: false, reason: msg.slice(0, 220) };
+  }
+}
+
+export async function downloadManualMediaItem(opts: {
+  sourceId: number;
+  url: string;
+  mediaType: ManualMediaType;
+  label?: string;
+  mediaLabDir: string;
+}): Promise<
+  | { ok: true; item: SavedMediaItem; reused: boolean }
+  | { ok: false; status: number; reason: string }
+> {
+  const { sourceId, mediaType, mediaLabDir } = opts;
+  const cleanUrl = String(opts.url || '').trim();
+  const check = await validatePublicTargetUrl(cleanUrl);
+  if (!check.ok) {
+    return { ok: false, status: 400, reason: check.reason };
+  }
+
+  const id = makeManualItemId(mediaType, check.url.toString());
+  const manifest = readSavedMediaManifest(mediaLabDir, sourceId);
+  const existing = manifest.items.find((it) => it.id === id);
+  if (existing) {
+    const abs = resolveConfinedAttachmentFile(mediaLabDir, sourceId, existing.filename);
+    if (abs && fs.existsSync(abs)) {
+      return { ok: true, item: existing, reused: true };
+    }
+  }
+
+  const attachDir = sourceAttachmentsDir(mediaLabDir, sourceId);
+  fs.mkdirSync(attachDir, { recursive: true });
+  const baseName = `manual_${id}`;
+
+  let result:
+    | { ok: true; filePath: string; filename: string; bytes: number; mimeType: string; method: string }
+    | { ok: false; reason: string } = { ok: false, reason: 'Download failed.' };
+
+  if (mediaType !== 'image' && isProbablyHlsUrl(check.url.toString())) {
+    const hlsRes = await persistHlsStreamWithFfmpeg(check.url.toString(), attachDir, sourceId);
+    if (hlsRes.ok) {
+      const targetName = `${baseName}.mp4`;
+      const targetPath = path.resolve(attachDir, targetName);
+      if (hlsRes.filePath !== targetPath && fs.existsSync(hlsRes.filePath)) {
+        fs.renameSync(hlsRes.filePath, targetPath);
+      }
+      result = {
+        ok: true,
+        filePath: targetPath,
+        filename: targetName,
+        bytes: hlsRes.sizeBytes,
+        mimeType: mediaType === 'audio' ? 'audio/mp4' : 'video/mp4',
+        method: 'ffmpeg_hls',
+      };
+    } else {
+      result = { ok: false, reason: hlsRes.reason };
+    }
+  } else if (mediaType !== 'image' && isThreadsUrl(check.url.toString())) {
+    const resolved = await resolveThreadsDirectVideoUrls(check.url.toString());
+    if (resolved.length === 0) {
+      return {
+        ok: false,
+        status: 422,
+        reason: 'No video stream found in this Threads post (it may be text or image-only, or require login).',
+      };
+    }
+    const directRes = await downloadDirectToAttachmentDir(resolved[0], attachDir, baseName, mediaType);
+    if (directRes.ok) {
+      result = { ...directRes, method: 'threads_direct_mp4' };
+    } else {
+      result = { ok: false, reason: directRes.reason };
+    }
+  } else if (mediaType !== 'image' && isProbablyPlatformPageUrl(check.url.toString())) {
+    const ytRes = await downloadViaYtDlp(check.url.toString(), attachDir, sourceId, {
+      filePrefix: baseName,
+      formatSelector: mediaType === 'audio' ? YTDLP_ASR_AUDIO_FORMAT_SELECTOR : YTDLP_SAFE_FORMAT_SELECTOR,
+      maxFilesize: '95M',
+    });
+    if (ytRes.ok) {
+      const ext = path.extname(ytRes.relPath).toLowerCase();
+      result = {
+        ok: true,
+        filePath: ytRes.filePath,
+        filename: ytRes.relPath,
+        bytes: ytRes.sizeBytes,
+        mimeType: EXT_TO_MIME[ext] || (mediaType === 'audio' ? 'audio/mp4' : 'video/mp4'),
+        method: ytRes.method,
+      };
+    } else {
+      result = { ok: false, reason: ytRes.reason };
+    }
+  } else {
+    const directRes = await downloadDirectToAttachmentDir(check.url.toString(), attachDir, baseName, mediaType);
+    if (directRes.ok) {
+      result = directRes;
+    } else if (directRes.shouldTryYtDlp && mediaType !== 'image') {
+      const ytRes = await downloadViaYtDlp(check.url.toString(), attachDir, sourceId, {
+        filePrefix: baseName,
+        formatSelector: mediaType === 'audio' ? YTDLP_ASR_AUDIO_FORMAT_SELECTOR : YTDLP_SAFE_FORMAT_SELECTOR,
+        maxFilesize: '95M',
+      });
+      if (ytRes.ok) {
+        const ext = path.extname(ytRes.relPath).toLowerCase();
+        result = {
+          ok: true,
+          filePath: ytRes.filePath,
+          filename: ytRes.relPath,
+          bytes: ytRes.sizeBytes,
+          mimeType: EXT_TO_MIME[ext] || (mediaType === 'audio' ? 'audio/mp4' : 'video/mp4'),
+          method: ytRes.method,
+        };
+      } else {
+        result = { ok: false, reason: ytRes.reason || directRes.reason };
+      }
+    } else {
+      result = { ok: false, reason: directRes.reason };
+    }
+  }
+
+  if (!result.ok) {
+    return { ok: false, status: 502, reason: result.reason };
+  }
+
+  let width: number | null = null;
+  let height: number | null = null;
+  let durationSeconds: number | null = null;
+  if (mediaType !== 'image') {
+    try {
+      const probe = await probeMediaFile(result.filePath);
+      width = probe.width;
+      height = probe.height;
+      durationSeconds = probe.duration_seconds;
+    } catch {
+      // non-fatal metadata probe
+    }
+  }
+
+  const label = (opts.label || '').trim().slice(0, 120) || (mediaType === 'image' ? 'Saved Image' : mediaType === 'audio' ? 'Saved Audio' : 'Saved Video');
+  const item: SavedMediaItem = {
+    id,
+    source_id: sourceId,
+    url: check.url.toString(),
+    media_type: mediaType,
+    filename: result.filename,
+    local_url: `/api/media-lab/${sourceId}/attachment/${encodeURIComponent(result.filename)}`,
+    label,
+    mime_type: result.mimeType,
+    bytes: result.bytes,
+    width,
+    height,
+    duration_seconds: durationSeconds,
+    method: result.method,
+    downloaded_at: Date.now(),
+  };
+
+  manifest.items = [item, ...manifest.items.filter((it) => it.id !== id)];
+  manifest.deleted_filenames = manifest.deleted_filenames.filter((f) => f !== result.filename);
+  writeSavedMediaManifest(mediaLabDir, sourceId, manifest);
+
+  return { ok: true, item, reused: false };
+}
+
+export function deleteSavedMediaItem(
+  mediaLabDir: string,
+  sourceId: number,
+  itemId: string
+): { ok: true; deleted_id: string } | { ok: false; status: number; reason: string } {
+  const cleanId = String(itemId || '').trim();
+  if (!cleanId || !/^[a-zA-Z0-9_-]{4,64}$/.test(cleanId)) {
+    return { ok: false, status: 400, reason: 'Invalid saved item id.' };
+  }
+  const manifest = readSavedMediaManifest(mediaLabDir, sourceId);
+  const idx = manifest.items.findIndex((it) => it.id === cleanId);
+  if (idx === -1) {
+    return { ok: false, status: 404, reason: 'Saved media item not found.' };
+  }
+  const [removed] = manifest.items.splice(idx, 1);
+  const abs = resolveConfinedAttachmentFile(mediaLabDir, sourceId, removed.filename);
+  if (abs && fs.existsSync(abs)) {
+    try {
+      fs.unlinkSync(abs);
+    } catch {
+      // ignore if already gone
+    }
+  }
+  manifest.deleted_filenames = manifest.deleted_filenames.filter((f) => f !== removed.filename);
+  writeSavedMediaManifest(mediaLabDir, sourceId, manifest);
+  return { ok: true, deleted_id: cleanId };
+}
+
+export function deleteAttachmentFile(
+  mediaLabDir: string,
+  sourceId: number,
+  filename: string
+): { ok: true; deleted_filename: string } | { ok: false; status: number; reason: string } {
+  const abs = resolveConfinedAttachmentFile(mediaLabDir, sourceId, filename);
+  if (!abs) {
+    return { ok: false, status: 400, reason: 'Invalid attachment filename.' };
+  }
+  if (fs.existsSync(abs)) {
+    try {
+      fs.unlinkSync(abs);
+    } catch (err) {
+      return {
+        ok: false,
+        status: 500,
+        reason: `Could not delete file: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+  }
+  const manifest = readSavedMediaManifest(mediaLabDir, sourceId);
+  manifest.items = manifest.items.filter((it) => it.filename !== filename);
+  if (!manifest.deleted_filenames.includes(filename)) {
+    manifest.deleted_filenames.push(filename);
+  }
+  writeSavedMediaManifest(mediaLabDir, sourceId, manifest);
+  return { ok: true, deleted_filename: filename };
+}
+

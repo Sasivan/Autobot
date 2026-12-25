@@ -55,7 +55,7 @@ T = TypeVar("T")
 
 _LOCK_RETRIES = 3
 _LOCK_BACKOFF_S = 0.2
-_BUSY_TIMEOUT_MS = 1500
+_BUSY_TIMEOUT_MS = 15000
 _LEASE_SECONDS = 300
 _WORKER_NAME = os.environ.get("HIKIDASHI_WORKER_NAME") or f"express-bridge@{socket.gethostname()}"
 _STAGE_VERSION = 1
@@ -117,6 +117,14 @@ def _with_retry(fn: Callable[[], T]) -> T:
                 time.sleep(_LOCK_BACKOFF_S * (2**attempt))
     assert last_exc is not None
     raise last_exc
+
+
+def _checkpoint_wal(conn: sqlite3.Connection) -> None:
+    """Flush WAL pages cleanly after durable writes."""
+    try:
+        conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
+    except sqlite3.OperationalError:
+        pass
 
 
 def _schema_ready(conn: sqlite3.Connection) -> bool:
@@ -338,10 +346,74 @@ def _ensure_capture_schema(conn: sqlite3.Connection) -> None:
     if "captures" not in tables:
         conn.executescript(_CAPTURES_DDL)
         conn.execute("PRAGMA foreign_keys = ON")
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(captures)").fetchall()}
+    if "deleted_at" not in cols:
+        conn.execute("ALTER TABLE captures ADD COLUMN deleted_at INTEGER DEFAULT NULL")
+        conn.execute("CREATE INDEX IF NOT EXISTS captures_deleted_idx ON captures(deleted_at)")
+    if "deleted_capture_tombstones" not in tables:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS deleted_capture_tombstones (
+              capture_key TEXT PRIMARY KEY,
+              normalized_url TEXT,
+              deleted_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS dct_url_idx ON deleted_capture_tombstones(normalized_url);
+            """
+        )
+
+
+def _norm_tombstone_url(url: Any) -> str | None:
+    raw = str(url or "").strip().lower()
+    return raw if raw else None
+
+
+def _record_tombstones(conn: sqlite3.Connection, rows: list[sqlite3.Row], now_ts: int) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for r in rows:
+        ckey = str(r["capture_key"] or "").strip()
+        orig_url = r["original_url"]
+        norm_u = _norm_tombstone_url(orig_url)
+        items.append({
+            "id": int(r["id"]),
+            "capture_key": ckey,
+            "original_url": orig_url,
+        })
+        if ckey:
+            conn.execute(
+                """INSERT INTO deleted_capture_tombstones (capture_key, normalized_url, deleted_at)
+                   VALUES (?, ?, ?)
+                   ON CONFLICT(capture_key) DO UPDATE SET
+                     normalized_url = COALESCE(excluded.normalized_url, deleted_capture_tombstones.normalized_url),
+                     deleted_at = excluded.deleted_at""",
+                (ckey, norm_u, now_ts),
+            )
+    return items
+
+
+def _clear_tombstones(conn: sqlite3.Connection, capture_key: str | None, original_url: Any) -> None:
+    ckey = str(capture_key or "").strip()
+    norm_u = _norm_tombstone_url(original_url)
+    if ckey:
+        conn.execute("DELETE FROM deleted_capture_tombstones WHERE capture_key = ?", (ckey,))
+    if norm_u:
+        conn.execute("DELETE FROM deleted_capture_tombstones WHERE normalized_url = ?", (norm_u,))
+
+
+def _is_tombstoned(conn: sqlite3.Connection, capture_key: str | None, original_url: Any) -> bool:
+    ckey = str(capture_key or "").strip()
+    norm_u = _norm_tombstone_url(original_url)
+    if ckey:
+        if conn.execute("SELECT 1 FROM deleted_capture_tombstones WHERE capture_key = ?", (ckey,)).fetchone():
+            return True
+    if norm_u:
+        if conn.execute("SELECT 1 FROM deleted_capture_tombstones WHERE normalized_url = ?", (norm_u,)).fetchone():
+            return True
+    return False
 
 
 def _capture_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
-    return {
+    d: dict[str, Any] = {
         "id": int(row["id"]),
         "capture_key": row["capture_key"],
         "input_kind": row["input_kind"],
@@ -362,6 +434,11 @@ def _capture_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
         "created_at": int(row["created_at"]),
         "updated_at": int(row["updated_at"]),
     }
+    if "deleted_at" in row.keys() and row["deleted_at"] is not None:
+        d["deleted_at"] = int(row["deleted_at"])
+    else:
+        d["deleted_at"] = None
+    return d
 
 
 def _claim_verification_row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
@@ -4675,6 +4752,8 @@ def _conn(*, write: bool = True) -> sqlite3.Connection:
 
     conn = _with_retry(_open)
     conn.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS}")
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA synchronous = FULL")
     if write:
         conn.execute("PRAGMA foreign_keys = ON")
     _with_retry(lambda: _ensure_stage2_schema(conn))
@@ -7712,9 +7791,15 @@ def _run_op(payload: dict[str, Any]) -> None:
             input_kind = str(payload.get("input_kind") or "").strip()
             status = str(payload.get("status") or "").strip()
             q = str(payload.get("q") or "").strip().lower()
+            trash_mode = bool(payload.get("trash") or payload.get("deleted_only") or status == "trash")
 
             clauses: list[str] = []
             params: list[Any] = []
+            if trash_mode:
+                clauses.append("deleted_at IS NOT NULL")
+            else:
+                clauses.append("deleted_at IS NULL")
+
             if input_kind in _VALID_CAPTURE_KINDS:
                 clauses.append("input_kind = ?")
                 params.append(input_kind)
@@ -7732,7 +7817,7 @@ def _run_op(payload: dict[str, Any]) -> None:
 
             where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
             rows = conn.execute(
-                f"SELECT * FROM captures {where_sql} ORDER BY created_at DESC, id DESC LIMIT 200",
+                f"SELECT * FROM captures {where_sql} ORDER BY created_at DESC, id DESC LIMIT 500",
                 params,
             ).fetchall()
 
@@ -7743,19 +7828,169 @@ def _run_op(payload: dict[str, Any]) -> None:
                      COALESCE(SUM(CASE WHEN input_kind = 'file' THEN 1 ELSE 0 END), 0) AS file_count,
                      COALESCE(SUM(CASE WHEN status = 'linked_instagram' THEN 1 ELSE 0 END), 0) AS linked_instagram_count,
                      COALESCE(SUM(duplicate_count), 0) AS duplicate_hits
-                   FROM captures"""
+                   FROM captures
+                   WHERE deleted_at IS NULL"""
             ).fetchone()
+
+            trash_cnt_row = conn.execute(
+                "SELECT COUNT(*) FROM captures WHERE deleted_at IS NOT NULL"
+            ).fetchone()
+            trash_count = int(trash_cnt_row[0]) if trash_cnt_row else 0
+
+            cap_dicts = [_capture_row_to_dict(r) for r in rows]
+            if cap_dicts:
+                cids = [c["id"] for c in cap_dicts]
+                ph = ",".join("?" for _ in cids)
+                src_by_cid: dict[int, sqlite3.Row] = {}
+                for sr in conn.execute(
+                    f"SELECT id, capture_id, platform, source_type, normalized_url, source_meta_json FROM sources WHERE capture_id IN ({ph})",
+                    tuple(cids),
+                ).fetchall():
+                    src_by_cid[int(sr["capture_id"])] = sr
+                meta_by_cid: dict[int, sqlite3.Row] = {}
+                for mr in conn.execute(
+                    f"SELECT capture_id, title, description, thumbnail_url, favicon_url, final_url, extra_json FROM source_metadata WHERE capture_id IN ({ph})",
+                    tuple(cids),
+                ).fetchall():
+                    meta_by_cid[int(mr["capture_id"])] = mr
+                web_by_cid: dict[int, sqlite3.Row] = {}
+                for wr in conn.execute(
+                    f"SELECT capture_id, title, excerpt, word_count, status, structure_json FROM web_extractions WHERE capture_id IN ({ph})",
+                    tuple(cids),
+                ).fetchall():
+                    web_by_cid[int(wr["capture_id"])] = wr
+                und_by_cid: dict[int, sqlite3.Row] = {}
+                for ur in conn.execute(
+                    f"SELECT capture_id, headline, brief_summary, topics_json, status FROM content_understanding WHERE capture_id IN ({ph})",
+                    tuple(cids),
+                ).fetchall():
+                    und_by_cid[int(ur["capture_id"])] = ur
+                vis_by_cid: dict[int, sqlite3.Row] = {}
+                for vr in conn.execute(
+                    f"SELECT capture_id, kept_frames_count, status FROM visual_analysis WHERE capture_id IN ({ph})",
+                    tuple(cids),
+                ).fetchall():
+                    vis_by_cid[int(vr["capture_id"])] = vr
+                med_by_cid: dict[int, sqlite3.Row] = {}
+                for mdr in conn.execute(
+                    f"SELECT capture_id, has_audio, has_video, transcript, asr_status, status FROM media_analysis WHERE capture_id IN ({ph})",
+                    tuple(cids),
+                ).fetchall():
+                    med_by_cid[int(mdr["capture_id"])] = mdr
+                univ_by_cid: dict[int, sqlite3.Row] = {}
+                for umr in conn.execute(
+                    f"SELECT capture_id, images_count, video_audio_count, text_word_count, media_count, status FROM universal_media_extractions WHERE capture_id IN ({ph})",
+                    tuple(cids),
+                ).fetchall():
+                    univ_by_cid[int(umr["capture_id"])] = umr
+                run_by_cid: dict[int, sqlite3.Row] = {}
+                for rr in conn.execute(
+                    f"SELECT id, capture_id, status, current_stage, finished_at, updated_at, last_error FROM pipeline_runs WHERE capture_id IN ({ph}) ORDER BY id DESC",
+                    tuple(cids),
+                ).fetchall():
+                    cid_r = int(rr["capture_id"])
+                    if cid_r not in run_by_cid:
+                        run_by_cid[cid_r] = rr
+                err_by_cid: dict[int, int] = {}
+                for er in conn.execute(
+                    f"SELECT capture_id, COUNT(*) AS cnt FROM stage1_error_events WHERE capture_id IN ({ph}) AND is_synthetic = 0 AND resolution_status IN ('open', 'retrying', 'unresolved', 'blocked_external') GROUP BY capture_id",
+                    tuple(cids),
+                ).fetchall():
+                    if er["capture_id"] is not None:
+                        err_by_cid[int(er["capture_id"])] = int(er["cnt"] or 0)
+
+                for c in cap_dicts:
+                    cid = c["id"]
+                    sr = src_by_cid.get(cid)
+                    mr = meta_by_cid.get(cid)
+                    wr = web_by_cid.get(cid)
+                    ur = und_by_cid.get(cid)
+                    vr = vis_by_cid.get(cid)
+                    mdr = med_by_cid.get(cid)
+                    umr = univ_by_cid.get(cid)
+                    rr = run_by_cid.get(cid)
+                    smeta = _parse_json_obj(sr["source_meta_json"], {}) if sr else {}
+                    mextra = _parse_json_obj(mr["extra_json"], {}) if mr else {}
+                    wstruct = _parse_json_obj(wr["structure_json"], {}) if wr else {}
+                    raw_mods = smeta.get("detected_modalities") or mextra.get("detected_modalities") or []
+                    modalities = list(raw_mods) if isinstance(raw_mods, list) else []
+                    mod_set = {str(x).lower() for x in modalities if isinstance(x, str)}
+                    ext_media = smeta.get("external_media_links") or mextra.get("external_media_links") or []
+                    if not isinstance(ext_media, list):
+                        ext_media = []
+                    url_for_dom = (mr["final_url"] if mr else None) or (sr["normalized_url"] if sr else None) or c.get("original_url") or ""
+                    dom = ""
+                    if url_for_dom and "://" in url_for_dom:
+                        try:
+                            from urllib.parse import urlparse
+                            dom = (urlparse(url_for_dom).hostname or "").lower().removeprefix("www.")
+                        except Exception:
+                            dom = ""
+                    src_type_l = str(sr["source_type"] or "").lower() if sr else ""
+                    um_img = int(umr["images_count"] or 0) if umr else 0
+                    um_va = int(umr["video_audio_count"] or 0) if umr else 0
+                    um_wc = int(umr["text_word_count"] or 0) if umr else 0
+                    web_wc = int(wr["word_count"] or 0) if wr else 0
+                    has_vid = bool(
+                        (mdr and mdr["has_video"])
+                        or src_type_l == "video"
+                        or (um_va > 0 and src_type_l != "audio")
+                    )
+                    has_aud = bool(
+                        (mdr and mdr["has_audio"])
+                        or src_type_l == "audio"
+                    )
+                    has_img = bool(
+                        src_type_l == "image"
+                        or (vr and int(vr["kept_frames_count"] or 0) > 0)
+                        or um_img > 0
+                    )
+                    has_tx = bool(web_wc > 0 or um_wc > 0 or (mdr and (mdr["transcript"] or "").strip()))
+                    tx_mod = "social_post" if src_type_l in ("social_post", "social_profile") else ("article" if src_type_l in ("article", "website", "") else None)
+                    for flag, label in ((has_vid, "video"), (has_aud, "audio"), (has_img, "images"), (has_tx and bool(tx_mod), tx_mod or "")):
+                        if flag and label and label not in mod_set:
+                            mod_set.add(label)
+                            modalities.append(label)
+                    c["platform"] = sr["platform"] if sr else None
+                    c["source_type"] = sr["source_type"] if sr else None
+                    c["domain"] = dom or None
+                    c["display_title"] = (
+                        (ur["headline"] if ur and ur["headline"] else None)
+                        or (mr["title"] if mr and mr["title"] else None)
+                        or (wr["title"] if wr and wr["title"] else None)
+                        or c.get("title")
+                        or c.get("original_filename")
+                        or c.get("original_url")
+                    )
+                    c["summary"] = (ur["brief_summary"] if ur else None) or (wr["excerpt"] if wr else None) or (mr["description"] if mr else None)
+                    c["thumbnail_url"] = mr["thumbnail_url"] if mr else None
+                    c["favicon_url"] = mr["favicon_url"] if mr else None
+                    c["detected_modalities"] = modalities
+                    c["external_media_links"] = ext_media
+                    c["word_count"] = max(web_wc, um_wc)
+                    c["kept_frames_count"] = max(int(vr["kept_frames_count"] or 0) if vr else 0, um_img)
+                    c["has_audio"] = has_aud
+                    c["has_video"] = has_vid
+                    c["has_transcript"] = bool(mdr and (mdr["transcript"] or "").strip())
+                    c["has_product"] = bool(isinstance(wstruct, dict) and wstruct.get("product"))
+                    c["latest_run_id"] = int(rr["id"]) if rr else None
+                    c["latest_run_status"] = rr["status"] if rr else None
+                    c["latest_run_stage"] = rr["current_stage"] if rr else None
+                    c["latest_run_at"] = int(rr["updated_at"]) if rr else None
+                    c["latest_run_error"] = rr["last_error"] if rr else None
+                    c["unresolved_errors_count"] = err_by_cid.get(cid, 0)
 
             _emit({
                 "ok": True,
-                "captures": [_capture_row_to_dict(r) for r in rows],
-                "total": len(rows),
+                "captures": cap_dicts,
+                "total": len(cap_dicts),
                 "summary": {
                     "total_all": int(sum_row["total_all"] or 0),
                     "url_count": int(sum_row["url_count"] or 0),
                     "file_count": int(sum_row["file_count"] or 0),
                     "linked_instagram_count": int(sum_row["linked_instagram_count"] or 0),
                     "duplicate_hits": int(sum_row["duplicate_hits"] or 0),
+                    "recycle_bin_count": trash_count,
                 },
             })
             return
@@ -8032,6 +8267,121 @@ def _run_op(payload: dict[str, Any]) -> None:
                         ).fetchall()
                     ]
 
+            smeta_full = (source_out or {}).get("source_meta") or {}
+            mextra_full = (metadata_out or {}).get("extra") or {}
+            raw_mods = smeta_full.get("detected_modalities") or mextra_full.get("detected_modalities") or []
+            det_modalities = list(raw_mods) if isinstance(raw_mods, list) else []
+            mod_set = {str(x).lower() for x in det_modalities if isinstance(x, str)}
+
+            raw_ext = smeta_full.get("external_media_links") or mextra_full.get("external_media_links") or []
+            ext_media_links = list(raw_ext) if isinstance(raw_ext, list) else []
+            ext_seen = {
+                str(e.get("url") or "").strip()
+                for e in ext_media_links
+                if isinstance(e, dict) and e.get("url")
+            }
+
+            def _add_mod(label: str) -> None:
+                if label not in mod_set:
+                    mod_set.add(label)
+                    det_modalities.append(label)
+
+            def _add_ext(url_val: Any, kind: str, label: str, heavy: bool = False) -> None:
+                u = str(url_val or "").strip()
+                if not u or not (u.startswith("http://") or u.startswith("https://")):
+                    return
+                if u in ext_seen:
+                    return
+                ext_seen.add(u)
+                ext_media_links.append({
+                    "url": u,
+                    "kind": kind,
+                    "label": label,
+                    "heavy_video": heavy,
+                })
+
+            src_type_full = str((source_out or {}).get("source_type") or "").lower()
+            has_video_signal = bool(
+                (media_out and media_out.get("has_video"))
+                or src_type_full == "video"
+                or (visual_out and any(f.get("sample_reason") != "image_source" for f in (visual_out.get("frames") or []) if isinstance(f, dict)))
+            )
+            has_audio_signal = bool(
+                (media_out and (media_out.get("has_audio") or media_out.get("audio_rel_path") or (media_out.get("transcript") or "").strip()))
+                or src_type_full == "audio"
+            )
+            has_image_signal = bool(
+                src_type_full == "image"
+                or (visual_out and int(visual_out.get("kept_frames_count") or 0) > 0)
+            )
+            has_text_signal = bool(
+                (web_out and int(web_out.get("word_count") or 0) > 0)
+                or (univ_out and int(univ_out.get("text_word_count") or 0) > 0)
+                or (media_out and (media_out.get("transcript") or "").strip())
+            )
+            has_doc_signal = bool(repo_doc_out and (repo_doc_out.get("kind") or repo_doc_out.get("clean_text")))
+
+            if web_out:
+                for mr in (web_out.get("media_refs") or []):
+                    if not isinstance(mr, dict):
+                        continue
+                    mt = str(mr.get("type") or "").lower()
+                    u = mr.get("url")
+                    alt = str(mr.get("alt") or "").strip()
+                    if mt == "video":
+                        has_video_signal = True
+                        _add_ext(u, "video", alt or "Extracted Video Stream", True)
+                    elif mt == "audio":
+                        has_audio_signal = True
+                        _add_ext(u, "audio", alt or "Extracted Audio Stream", False)
+                    elif mt == "image":
+                        has_image_signal = True
+
+            if univ_out:
+                for att in (univ_out.get("attachments") or []):
+                    if not isinstance(att, dict):
+                        continue
+                    mt = str(att.get("media_type") or att.get("mime_type") or "").lower()
+                    u = att.get("source_url")
+                    alt = str(att.get("title_or_alt") or "").strip()
+                    if mt.startswith("video"):
+                        has_video_signal = True
+                        _add_ext(u, "video", alt or "Video Stream", True)
+                    elif mt.startswith("audio"):
+                        has_audio_signal = True
+                        _add_ext(u, "audio", alt or "Audio Stream", False)
+                    elif mt.startswith("image"):
+                        has_image_signal = True
+                if int(univ_out.get("images_count") or 0) > 0:
+                    has_image_signal = True
+                if int(univ_out.get("video_audio_count") or 0) > 0:
+                    for va in (univ_out.get("video_audio") or []):
+                        if isinstance(va, dict):
+                            vmt = str(va.get("media_type") or va.get("mime_type") or "").lower()
+                            if vmt.startswith("audio"):
+                                has_audio_signal = True
+                            else:
+                                has_video_signal = True
+
+            if has_video_signal:
+                _add_mod("video")
+                if not any(e.get("kind") in ("video", "hls") for e in ext_media_links if isinstance(e, dict)):
+                    _add_ext(capture_out.get("original_url"), "original_post", "Watch Video on Original Site", False)
+            if has_audio_signal:
+                _add_mod("audio")
+            if has_image_signal:
+                _add_mod("images")
+            if has_text_signal:
+                if src_type_full in ("social_post", "social_profile"):
+                    _add_mod("social_post")
+                elif src_type_full in ("article", "website", ""):
+                    _add_mod("article")
+            if has_doc_signal:
+                _add_mod("repo" if str((repo_doc_out or {}).get("kind") or "").lower() == "repository" else "document")
+
+            capture_out["has_video"] = has_video_signal
+            capture_out["has_audio"] = has_audio_signal
+
             _emit({
                 "ok": True,
                 "capture": capture_out,
@@ -8046,6 +8396,8 @@ def _run_op(payload: dict[str, Any]) -> None:
                 "pipeline_runs": runs_out,
                 "errors": errors_out,
                 "errors_total": err_total,
+                "detected_modalities": det_modalities,
+                "external_media_links": ext_media_links,
                 "stage2": {
                     "explicit_discovery": exp_out,
                     "entity_recognition": ent_out,
@@ -8078,6 +8430,7 @@ def _run_op(payload: dict[str, Any]) -> None:
             result_holder: dict[str, Any] = {}
 
             def _insert_or_dup() -> None:
+                _clear_tombstones(conn, capture_key, payload.get("original_url"))
                 existing = conn.execute("SELECT * FROM captures WHERE capture_key = ?", (capture_key,)).fetchone()
                 if existing:
                     new_linked = existing["linked_shortcode"] or linked_sc
@@ -8087,6 +8440,7 @@ def _run_op(payload: dict[str, Any]) -> None:
                            SET duplicate_count = duplicate_count + 1,
                                linked_shortcode = COALESCE(linked_shortcode, ?),
                                status = ?,
+                               deleted_at = NULL,
                                updated_at = ?
                            WHERE id = ?""",
                         (new_linked, new_status, now, existing["id"]),
@@ -8130,6 +8484,7 @@ def _run_op(payload: dict[str, Any]) -> None:
                 result_holder["capture"] = _capture_row_to_dict(created)
 
             _with_retry(_insert_or_dup)
+            _checkpoint_wal(conn)
             _emit({"ok": True, **result_holder})
             return
 
@@ -8152,8 +8507,488 @@ def _run_op(payload: dict[str, Any]) -> None:
                 )
 
             _with_retry(_upd_cap)
+            _checkpoint_wal(conn)
             updated = conn.execute("SELECT * FROM captures WHERE id = ?", (cid,)).fetchone()
             _emit({"ok": True, "capture": _capture_row_to_dict(updated)})
+            return
+
+        if op == "delete_capture":
+            cid = int(payload["id"])
+            row = conn.execute("SELECT * FROM captures WHERE id = ?", (cid,)).fetchone()
+            if not row:
+                _emit({"error": "Capture record not found.", "code": "not_found"}, 4)
+                return
+            src_rows = conn.execute("SELECT id FROM sources WHERE capture_id = ?", (cid,)).fetchall()
+            source_ids = [int(r["id"]) for r in src_rows]
+            stored_filename = row["stored_filename"]
+            now_ts = int(time.time())
+            deleted_items_holder: list[dict[str, Any]] = []
+
+            def _del_cap() -> None:
+                deleted_items_holder.extend(_record_tombstones(conn, [row], now_ts))
+                run_ids = [int(r["id"]) for r in conn.execute("SELECT id FROM pipeline_runs WHERE capture_id = ?", (cid,)).fetchall()]
+                if run_ids:
+                    ph_r = ",".join("?" for _ in run_ids)
+                    conn.execute(f"DELETE FROM pipeline_events WHERE run_id IN ({ph_r})", tuple(run_ids))
+                    conn.execute(f"DELETE FROM pipeline_stage_runs WHERE run_id IN ({ph_r})", tuple(run_ids))
+                conn.execute("DELETE FROM pipeline_runs WHERE capture_id = ?", (cid,))
+                err_ids = [int(r["id"]) for r in conn.execute("SELECT id FROM stage1_error_events WHERE capture_id = ?", (cid,)).fetchall()]
+                if err_ids:
+                    ph_e = ",".join("?" for _ in err_ids)
+                    conn.execute(f"DELETE FROM stage1_recovery_actions WHERE error_event_id IN ({ph_e})", tuple(err_ids))
+                conn.execute("DELETE FROM stage1_error_events WHERE capture_id = ?", (cid,))
+                conn.execute("DELETE FROM captures WHERE id = ?", (cid,))
+
+            _with_retry(_del_cap)
+            _checkpoint_wal(conn)
+            _emit({
+                "ok": True,
+                "deleted_id": cid,
+                "deleted_items": deleted_items_holder,
+                "stored_filename": stored_filename,
+                "source_ids": source_ids,
+            })
+            return
+
+        if op == "soft_delete_capture":
+            cid = int(payload["id"])
+            row = conn.execute("SELECT * FROM captures WHERE id = ?", (cid,)).fetchone()
+            if not row:
+                _emit({"error": "Capture record not found.", "code": "not_found"}, 4)
+                return
+            now_ts = int(time.time())
+            conn.execute("UPDATE captures SET deleted_at = ?, updated_at = ? WHERE id = ?", (now_ts, now_ts, cid))
+            _checkpoint_wal(conn)
+            _emit({"ok": True, "id": cid, "deleted_at": now_ts})
+            return
+
+        if op == "restore_capture":
+            cid = int(payload["id"])
+            row = conn.execute("SELECT * FROM captures WHERE id = ?", (cid,)).fetchone()
+            if not row:
+                _emit({"error": "Capture record not found.", "code": "not_found"}, 4)
+                return
+            now_ts = int(time.time())
+            def _restore_cap() -> None:
+                _clear_tombstones(conn, row["capture_key"], row["original_url"])
+                conn.execute("UPDATE captures SET deleted_at = NULL, updated_at = ? WHERE id = ?", (now_ts, cid))
+            _with_retry(_restore_cap)
+            _checkpoint_wal(conn)
+            _emit({"ok": True, "id": cid, "restored": True})
+            return
+
+        if op == "empty_recycle_bin":
+            rows = conn.execute("SELECT id, capture_key, original_url, stored_filename FROM captures WHERE deleted_at IS NOT NULL").fetchall()
+            deleted_ids = [int(r["id"]) for r in rows]
+            filenames = [r["stored_filename"] for r in rows if r["stored_filename"]]
+            all_source_ids: list[int] = []
+            deleted_items_holder = []
+            now_ts = int(time.time())
+            if deleted_ids:
+                ph_c = ",".join("?" for _ in deleted_ids)
+                src_rows = conn.execute(f"SELECT id FROM sources WHERE capture_id IN ({ph_c})", tuple(deleted_ids)).fetchall()
+                all_source_ids = [int(r["id"]) for r in src_rows]
+                def _empty_bin() -> None:
+                    deleted_items_holder.extend(_record_tombstones(conn, rows, now_ts))
+                    run_ids = [int(r["id"]) for r in conn.execute(f"SELECT id FROM pipeline_runs WHERE capture_id IN ({ph_c})", tuple(deleted_ids)).fetchall()]
+                    if run_ids:
+                        ph_r = ",".join("?" for _ in run_ids)
+                        conn.execute(f"DELETE FROM pipeline_events WHERE run_id IN ({ph_r})", tuple(run_ids))
+                        conn.execute(f"DELETE FROM pipeline_stage_runs WHERE run_id IN ({ph_r})", tuple(run_ids))
+                    conn.execute(f"DELETE FROM pipeline_runs WHERE capture_id IN ({ph_c})", tuple(deleted_ids))
+                    err_ids = [int(r["id"]) for r in conn.execute(f"SELECT id FROM stage1_error_events WHERE capture_id IN ({ph_c})", tuple(deleted_ids)).fetchall()]
+                    if err_ids:
+                        ph_e = ",".join("?" for _ in err_ids)
+                        conn.execute(f"DELETE FROM stage1_recovery_actions WHERE error_event_id IN ({ph_e})", tuple(err_ids))
+                    conn.execute(f"DELETE FROM stage1_error_events WHERE capture_id IN ({ph_c})", tuple(deleted_ids))
+                    conn.execute("DELETE FROM captures WHERE deleted_at IS NOT NULL")
+                _with_retry(_empty_bin)
+                _checkpoint_wal(conn)
+            _emit({
+                "ok": True,
+                "deleted_count": len(deleted_ids),
+                "deleted_ids": deleted_ids,
+                "deleted_items": deleted_items_holder,
+                "stored_filenames": filenames,
+                "source_ids": all_source_ids,
+            })
+            return
+
+        if op == "purge_expired_recycle_bin":
+            days = max(1, min(90, int(payload.get("days") or 30)))
+            cutoff = int(time.time()) - (days * 86400)
+            rows = conn.execute("SELECT id, capture_key, original_url, stored_filename FROM captures WHERE deleted_at IS NOT NULL AND deleted_at <= ?", (cutoff,)).fetchall()
+            deleted_ids = [int(r["id"]) for r in rows]
+            filenames = [r["stored_filename"] for r in rows if r["stored_filename"]]
+            all_source_ids: list[int] = []
+            purged_items_holder: list[dict[str, Any]] = []
+            now_ts = int(time.time())
+            if deleted_ids:
+                ph_c = ",".join("?" for _ in deleted_ids)
+                src_rows = conn.execute(f"SELECT id FROM sources WHERE capture_id IN ({ph_c})", tuple(deleted_ids)).fetchall()
+                all_source_ids = [int(r["id"]) for r in src_rows]
+                def _purge_old() -> None:
+                    purged_items_holder.extend(_record_tombstones(conn, rows, now_ts))
+                    run_ids = [int(r["id"]) for r in conn.execute(f"SELECT id FROM pipeline_runs WHERE capture_id IN ({ph_c})", tuple(deleted_ids)).fetchall()]
+                    if run_ids:
+                        ph_r = ",".join("?" for _ in run_ids)
+                        conn.execute(f"DELETE FROM pipeline_events WHERE run_id IN ({ph_r})", tuple(run_ids))
+                        conn.execute(f"DELETE FROM pipeline_stage_runs WHERE run_id IN ({ph_r})", tuple(run_ids))
+                    conn.execute(f"DELETE FROM pipeline_runs WHERE capture_id IN ({ph_c})", tuple(deleted_ids))
+                    err_ids = [int(r["id"]) for r in conn.execute(f"SELECT id FROM stage1_error_events WHERE capture_id IN ({ph_c})", tuple(deleted_ids)).fetchall()]
+                    if err_ids:
+                        ph_e = ",".join("?" for _ in err_ids)
+                        conn.execute(f"DELETE FROM stage1_recovery_actions WHERE error_event_id IN ({ph_e})", tuple(err_ids))
+                    conn.execute(f"DELETE FROM stage1_error_events WHERE capture_id IN ({ph_c})", tuple(deleted_ids))
+                    conn.execute(f"DELETE FROM captures WHERE id IN ({ph_c})", tuple(deleted_ids))
+                _with_retry(_purge_old)
+                _checkpoint_wal(conn)
+            _emit({
+                "ok": True,
+                "purged_count": len(deleted_ids),
+                "purged_ids": deleted_ids,
+                "purged_items": purged_items_holder,
+                "stored_filenames": filenames,
+                "source_ids": all_source_ids,
+            })
+            return
+
+        if op == "reconcile_tombstones":
+            tombstones = payload.get("tombstones") or []
+            if not isinstance(tombstones, list):
+                _emit({"error": "tombstones must be an array.", "code": "invalid_input"}, 2)
+                return
+            now_ts = int(time.time())
+            matched_rows: list[sqlite3.Row] = []
+            seen_cids: set[int] = set()
+            for t in tombstones[:500]:
+                if not isinstance(t, dict):
+                    continue
+                ckey = str(t.get("capture_key") or "").strip()
+                norm_u = _norm_tombstone_url(t.get("original_url"))
+                if not ckey and not norm_u:
+                    continue
+                conn.execute(
+                    """INSERT INTO deleted_capture_tombstones (capture_key, normalized_url, deleted_at)
+                       VALUES (?, ?, ?)
+                       ON CONFLICT(capture_key) DO UPDATE SET
+                         normalized_url = COALESCE(excluded.normalized_url, deleted_capture_tombstones.normalized_url),
+                         deleted_at = excluded.deleted_at""",
+                    (ckey or f"url_norm:{hashlib.sha256(str(norm_u).encode('utf-8')).hexdigest()}", norm_u, now_ts),
+                )
+                rows_hit = []
+                if ckey:
+                    rows_hit.extend(conn.execute("SELECT id, capture_key, original_url, stored_filename FROM captures WHERE capture_key = ?", (ckey,)).fetchall())
+                if norm_u:
+                    rows_hit.extend(conn.execute("SELECT id, capture_key, original_url, stored_filename FROM captures WHERE LOWER(TRIM(COALESCE(original_url, ''))) = ?", (norm_u,)).fetchall())
+                for r in rows_hit:
+                    rcid = int(r["id"])
+                    if rcid not in seen_cids:
+                        seen_cids.add(rcid)
+                        matched_rows.append(r)
+
+            deleted_ids = [int(r["id"]) for r in matched_rows]
+            filenames = [r["stored_filename"] for r in matched_rows if r["stored_filename"]]
+            all_source_ids: list[int] = []
+            if deleted_ids:
+                ph_c = ",".join("?" for _ in deleted_ids)
+                src_rows = conn.execute(f"SELECT id FROM sources WHERE capture_id IN ({ph_c})", tuple(deleted_ids)).fetchall()
+                all_source_ids = [int(r["id"]) for r in src_rows]
+                def _del_reconciled() -> None:
+                    run_ids = [int(r["id"]) for r in conn.execute(f"SELECT id FROM pipeline_runs WHERE capture_id IN ({ph_c})", tuple(deleted_ids)).fetchall()]
+                    if run_ids:
+                        ph_r = ",".join("?" for _ in run_ids)
+                        conn.execute(f"DELETE FROM pipeline_events WHERE run_id IN ({ph_r})", tuple(run_ids))
+                        conn.execute(f"DELETE FROM pipeline_stage_runs WHERE run_id IN ({ph_r})", tuple(run_ids))
+                    conn.execute(f"DELETE FROM pipeline_runs WHERE capture_id IN ({ph_c})", tuple(deleted_ids))
+                    err_ids = [int(r["id"]) for r in conn.execute(f"SELECT id FROM stage1_error_events WHERE capture_id IN ({ph_c})", tuple(deleted_ids)).fetchall()]
+                    if err_ids:
+                        ph_e = ",".join("?" for _ in err_ids)
+                        conn.execute(f"DELETE FROM stage1_recovery_actions WHERE error_event_id IN ({ph_e})", tuple(err_ids))
+                    conn.execute(f"DELETE FROM stage1_error_events WHERE capture_id IN ({ph_c})", tuple(deleted_ids))
+                    conn.execute(f"DELETE FROM captures WHERE id IN ({ph_c})", tuple(deleted_ids))
+                _with_retry(_del_reconciled)
+            _checkpoint_wal(conn)
+            _emit({
+                "ok": True,
+                "deleted_count": len(deleted_ids),
+                "deleted_ids": deleted_ids,
+                "stored_filenames": filenames,
+                "source_ids": all_source_ids,
+            })
+            return
+
+        if op == "sync_captures":
+            records = payload.get("records") or []
+            if not isinstance(records, list):
+                _emit({"error": "records must be an array.", "code": "invalid_input"}, 2)
+                return
+            now = int(time.time())
+            inserted_ids: list[int] = []
+            skipped_count = 0
+
+            def _do_sync() -> None:
+                nonlocal skipped_count
+                for rec in records[:250]:
+                    if not isinstance(rec, dict):
+                        continue
+                    cap_obj = rec.get("capture") if isinstance(rec.get("capture"), dict) else rec
+                    ckey = str(cap_obj.get("capture_key") or "").strip()
+                    orig_url = cap_obj.get("original_url")
+                    ikind = str(cap_obj.get("input_kind") or "url").strip()
+                    if ikind not in _VALID_CAPTURE_KINDS:
+                        ikind = "url"
+                    if not ckey and orig_url:
+                        ckey = "url:" + hashlib.sha256(str(orig_url).strip().lower().encode("utf-8")).hexdigest()
+                    if not ckey:
+                        skipped_count += 1
+                        continue
+                    if _is_tombstoned(conn, ckey, orig_url):
+                        skipped_count += 1
+                        continue
+                    existing = conn.execute("SELECT id FROM captures WHERE capture_key = ?", (ckey,)).fetchone()
+                    if not existing and orig_url:
+                        existing = conn.execute(
+                            "SELECT id FROM captures WHERE LOWER(TRIM(COALESCE(original_url, ''))) = ?",
+                            (str(orig_url).strip().lower(),),
+                        ).fetchone()
+                    if existing:
+                        skipped_count += 1
+                        continue
+
+                    csource = str(cap_obj.get("capture_source") or "web_form").strip()
+                    if csource not in _VALID_CAPTURE_SOURCES:
+                        csource = "web_form"
+                    cstatus = str(cap_obj.get("status") or "captured").strip()
+                    if cstatus not in _VALID_CAPTURE_STATUSES:
+                        cstatus = "captured"
+                    linked_sc = cap_obj.get("linked_shortcode")
+                    if linked_sc:
+                        ok_sc = conn.execute("SELECT 1 FROM item WHERE shortcode = ?", (str(linked_sc),)).fetchone()
+                        if not ok_sc:
+                            linked_sc = None
+                            if cstatus == "linked_instagram":
+                                cstatus = "captured"
+                    created_ts = int(cap_obj.get("created_at") or now)
+                    updated_ts = int(cap_obj.get("updated_at") or now)
+                    cur = conn.execute(
+                        """INSERT INTO captures (
+                             capture_key, input_kind, original_url, original_filename, stored_filename,
+                             storage_rel_path, mime_type, file_ext, file_size_bytes, file_sha256,
+                             title, notes, capture_source, status, linked_shortcode,
+                             duplicate_count, created_at, updated_at
+                           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (
+                            ckey,
+                            ikind,
+                            orig_url,
+                            cap_obj.get("original_filename"),
+                            cap_obj.get("stored_filename"),
+                            cap_obj.get("storage_rel_path"),
+                            cap_obj.get("mime_type"),
+                            cap_obj.get("file_ext"),
+                            cap_obj.get("file_size_bytes"),
+                            cap_obj.get("file_sha256"),
+                            cap_obj.get("title"),
+                            cap_obj.get("notes"),
+                            csource,
+                            cstatus,
+                            linked_sc,
+                            int(cap_obj.get("duplicate_count") or 0),
+                            created_ts,
+                            updated_ts,
+                        ),
+                    )
+                    new_cid = int(cur.lastrowid)
+                    inserted_ids.append(new_cid)
+
+                    src_obj = rec.get("source")
+                    if isinstance(src_obj, dict) and src_obj.get("canonical_key") and src_obj.get("original_input"):
+                        stype = str(src_obj.get("source_type") or "other").strip().lower()
+                        if stype not in _VALID_SOURCE_TYPES:
+                            stype = "other"
+                        sstat = str(src_obj.get("support_status") or "supported").strip().lower()
+                        if sstat not in _VALID_SUPPORT_STATUSES:
+                            sstat = "supported"
+                        s_cur = conn.execute(
+                            """INSERT INTO sources (
+                                 capture_id, canonical_key, original_input, platform, source_type,
+                                 normalized_url, canonical_url_hint, classification_method, confidence,
+                                 uncertainty_note, support_status, is_supported, capabilities_json,
+                                 source_meta_json, tracking_removed_json, linked_shortcode,
+                                 classified_at, updated_at
+                               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                            (
+                                new_cid,
+                                str(src_obj.get("canonical_key")),
+                                str(src_obj.get("original_input")),
+                                str(src_obj.get("platform") or "unknown").lower(),
+                                stype,
+                                src_obj.get("normalized_url"),
+                                src_obj.get("canonical_url_hint"),
+                                str(src_obj.get("classification_method") or "sync_restore"),
+                                float(src_obj.get("confidence") or 0.5),
+                                src_obj.get("uncertainty_note"),
+                                sstat,
+                                1 if src_obj.get("is_supported", True) else 0,
+                                json.dumps(src_obj.get("capabilities") or {}, ensure_ascii=False),
+                                json.dumps(src_obj.get("source_meta") or {}, ensure_ascii=False),
+                                json.dumps(src_obj.get("tracking_params_removed") or [], ensure_ascii=False),
+                                linked_sc,
+                                int(src_obj.get("classified_at") or now),
+                                now,
+                            ),
+                        )
+                        new_sid = int(s_cur.lastrowid)
+
+                        meta_obj = rec.get("metadata")
+                        if isinstance(meta_obj, dict):
+                            mstat = str(meta_obj.get("status") or "partial").strip().lower()
+                            if mstat not in _VALID_METADATA_STATUSES:
+                                mstat = "partial"
+                            conn.execute(
+                                """INSERT INTO source_metadata (
+                                     source_id, capture_id, status, provider, title, description,
+                                     author, author_url, site_name, canonical_url, published_at,
+                                     language, thumbnail_url, favicon_url, duration_seconds, width,
+                                     height, mime_type, file_size_bytes, http_status, final_url,
+                                     extra_json, provenance_json, cache_key, cache_ttl_seconds,
+                                     cached_until, extracted_at, last_checked_at, last_success_at,
+                                     last_error, preserved_previous, attempt_count
+                                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1)""",
+                                (
+                                    new_sid,
+                                    new_cid,
+                                    mstat,
+                                    meta_obj.get("provider"),
+                                    meta_obj.get("title"),
+                                    meta_obj.get("description"),
+                                    meta_obj.get("author"),
+                                    meta_obj.get("author_url"),
+                                    meta_obj.get("site_name"),
+                                    meta_obj.get("canonical_url"),
+                                    meta_obj.get("published_at"),
+                                    meta_obj.get("language"),
+                                    meta_obj.get("thumbnail_url"),
+                                    meta_obj.get("favicon_url"),
+                                    meta_obj.get("duration_seconds"),
+                                    meta_obj.get("width"),
+                                    meta_obj.get("height"),
+                                    meta_obj.get("mime_type"),
+                                    meta_obj.get("file_size_bytes"),
+                                    meta_obj.get("http_status"),
+                                    meta_obj.get("final_url"),
+                                    json.dumps(meta_obj.get("extra") or {}, ensure_ascii=False),
+                                    json.dumps(meta_obj.get("provenance") or {}, ensure_ascii=False),
+                                    meta_obj.get("cache_key"),
+                                    int(meta_obj.get("cache_ttl_seconds") or 86400),
+                                    meta_obj.get("cached_until"),
+                                    meta_obj.get("extracted_at"),
+                                    int(meta_obj.get("last_checked_at") or now),
+                                    meta_obj.get("last_success_at"),
+                                    meta_obj.get("last_error"),
+                                ),
+                            )
+
+                        web_obj = rec.get("web")
+                        if isinstance(web_obj, dict) and (web_obj.get("clean_text") or web_obj.get("title")):
+                            wstat = str(web_obj.get("status") or "partial").strip().lower()
+                            if wstat not in ("extracted", "partial", "unavailable", "failed"):
+                                wstat = "partial"
+                            conn.execute(
+                                """INSERT INTO web_extractions (
+                                     source_id, capture_id, status, provider, title, author, site_name,
+                                     canonical_url, published_at, language, excerpt, clean_text,
+                                     word_count, reading_time_min, structure_json, links_json,
+                                     media_refs_json, social_meta_json, provenance_json, http_status,
+                                     final_url, cache_ttl_seconds, cached_until, extracted_at,
+                                     last_checked_at, last_error, preserved_previous, attempt_count
+                                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1)""",
+                                (
+                                    new_sid,
+                                    new_cid,
+                                    wstat,
+                                    web_obj.get("provider"),
+                                    web_obj.get("title"),
+                                    web_obj.get("author"),
+                                    web_obj.get("site_name"),
+                                    web_obj.get("canonical_url"),
+                                    web_obj.get("published_at"),
+                                    web_obj.get("language"),
+                                    web_obj.get("excerpt"),
+                                    str(web_obj.get("clean_text") or ""),
+                                    int(web_obj.get("word_count") or 0),
+                                    int(web_obj.get("reading_time_min") or 0),
+                                    json.dumps(web_obj.get("structure") or {}, ensure_ascii=False),
+                                    json.dumps(web_obj.get("links") or [], ensure_ascii=False),
+                                    json.dumps(web_obj.get("media_refs") or [], ensure_ascii=False),
+                                    json.dumps(web_obj.get("social_meta"), ensure_ascii=False) if web_obj.get("social_meta") else None,
+                                    json.dumps(web_obj.get("provenance") or {}, ensure_ascii=False),
+                                    web_obj.get("http_status"),
+                                    web_obj.get("final_url"),
+                                    int(web_obj.get("cache_ttl_seconds") or 86400),
+                                    web_obj.get("cached_until"),
+                                    web_obj.get("extracted_at"),
+                                    int(web_obj.get("last_checked_at") or now),
+                                    web_obj.get("last_error"),
+                                ),
+                            )
+
+                        und_obj = rec.get("understanding")
+                        if isinstance(und_obj, dict) and (und_obj.get("brief_summary") or und_obj.get("headline")):
+                            ustat = str(und_obj.get("status") or "partial").strip().lower()
+                            if ustat not in ("completed", "partial", "insufficient_content", "failed"):
+                                ustat = "partial"
+                            conn.execute(
+                                """INSERT INTO content_understanding (
+                                     source_id, capture_id, status, input_hash, summary_provider,
+                                     ner_provider, headline, brief_summary, detailed_summary,
+                                     topics_json, keywords_json, entities_json, insights_json,
+                                     signals_json, provenance_json, total_input_chars,
+                                     total_input_words, processing_ms, analyzed_at,
+                                     last_checked_at, last_error, preserved_previous, attempt_count
+                                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1)""",
+                                (
+                                    new_sid,
+                                    new_cid,
+                                    ustat,
+                                    und_obj.get("input_hash"),
+                                    und_obj.get("summary_provider"),
+                                    und_obj.get("ner_provider"),
+                                    und_obj.get("headline"),
+                                    und_obj.get("brief_summary"),
+                                    und_obj.get("detailed_summary"),
+                                    json.dumps(und_obj.get("topics") or [], ensure_ascii=False),
+                                    json.dumps(und_obj.get("keywords") or [], ensure_ascii=False),
+                                    json.dumps(und_obj.get("entities") or {}, ensure_ascii=False),
+                                    json.dumps(und_obj.get("insights") or {}, ensure_ascii=False),
+                                    json.dumps(und_obj.get("signals") or [], ensure_ascii=False),
+                                    json.dumps(und_obj.get("provenance") or {}, ensure_ascii=False),
+                                    int(und_obj.get("total_input_chars") or 0),
+                                    int(und_obj.get("total_input_words") or 0),
+                                    int(und_obj.get("processing_ms") or 0),
+                                    und_obj.get("analyzed_at"),
+                                    int(und_obj.get("last_checked_at") or now),
+                                    und_obj.get("last_error"),
+                                ),
+                            )
+
+            _with_retry(_do_sync)
+            _checkpoint_wal(conn)
+            synced_rows = []
+            if inserted_ids:
+                ph = ",".join("?" for _ in inserted_ids)
+                synced_rows = [
+                    _capture_row_to_dict(r)
+                    for r in conn.execute(f"SELECT * FROM captures WHERE id IN ({ph})", tuple(inserted_ids)).fetchall()
+                ]
+            _emit({
+                "ok": True,
+                "inserted_count": len(inserted_ids),
+                "skipped_count": skipped_count,
+                "inserted_ids": inserted_ids,
+                "captures": synced_rows,
+            })
             return
 
         if op == "list_unclassified_captures":
@@ -8288,6 +9123,7 @@ def _run_op(payload: dict[str, Any]) -> None:
                     action_holder["created"] = True
 
             _with_retry(_upsert)
+            _checkpoint_wal(conn)
             row = conn.execute(
                 """SELECT s.*,
                           c.input_kind AS capture_input_kind,
@@ -8301,6 +9137,43 @@ def _run_op(payload: dict[str, Any]) -> None:
                 (capture_id,),
             ).fetchone()
             _emit({"ok": True, "created": action_holder.get("created", False), "source": _source_row_to_dict(row)})
+            return
+
+        if op == "update_source_hybrid_signals":
+            sid = int(payload["source_id"])
+            src = conn.execute("SELECT id, source_meta_json FROM sources WHERE id = ?", (sid,)).fetchone()
+            if not src:
+                _emit({"error": "Source record not found.", "code": "not_found"}, 4)
+                return
+            modalities = payload.get("detected_modalities") or []
+            ext_links = payload.get("external_media_links") or []
+            if not isinstance(modalities, list):
+                modalities = []
+            if not isinstance(ext_links, list):
+                ext_links = []
+            now = int(time.time())
+
+            def _upd_hybrid() -> None:
+                smeta = _parse_json_obj(src["source_meta_json"], {})
+                smeta["detected_modalities"] = modalities
+                smeta["external_media_links"] = ext_links
+                conn.execute(
+                    "UPDATE sources SET source_meta_json = ?, updated_at = ? WHERE id = ?",
+                    (json.dumps(smeta, ensure_ascii=False), now, sid),
+                )
+                meta_row = conn.execute("SELECT id, extra_json FROM source_metadata WHERE source_id = ?", (sid,)).fetchone()
+                if meta_row:
+                    mextra = _parse_json_obj(meta_row["extra_json"], {})
+                    mextra["detected_modalities"] = modalities
+                    mextra["external_media_links"] = ext_links
+                    conn.execute(
+                        "UPDATE source_metadata SET extra_json = ? WHERE id = ?",
+                        (json.dumps(mextra, ensure_ascii=False), int(meta_row["id"])),
+                    )
+
+            _with_retry(_upd_hybrid)
+            _checkpoint_wal(conn)
+            _emit({"ok": True, "source_id": sid, "detected_modalities": modalities, "external_media_links": ext_links})
             return
 
         if op == "list_sources":
@@ -8614,6 +9487,7 @@ def _run_op(payload: dict[str, Any]) -> None:
                     )
 
             _with_retry(_upsert_meta)
+            _checkpoint_wal(conn)
             row = conn.execute(
                 """SELECT m.*,
                           s.platform, s.source_type, s.original_input, s.normalized_url,
@@ -9481,6 +10355,7 @@ def _run_op(payload: dict[str, Any]) -> None:
                 conn.commit()
 
             _with_retry(_do_upsert_we)
+            _checkpoint_wal(conn)
             saved = conn.execute(
                 """SELECT we.*,
                           s.platform, s.source_type, s.original_input, s.normalized_url,
@@ -10771,6 +11646,7 @@ def _run_op(payload: dict[str, Any]) -> None:
                 conn.commit()
 
             _with_retry(_do_upsert_cu)
+            _checkpoint_wal(conn)
             saved = conn.execute(
                 """SELECT cu.*,
                           s.platform, s.source_type, s.original_input, s.normalized_url, s.linked_shortcode,
@@ -11013,6 +11889,8 @@ def _run_op(payload: dict[str, Any]) -> None:
                 conn.execute(f"UPDATE pipeline_runs SET {', '.join(fields)} WHERE id = ?", params)
 
             _with_retry(_upd_run)
+            if payload.get("finished_at") or payload.get("status") in ("completed", "partial", "blocked", "failed", "cancelled"):
+                _checkpoint_wal(conn)
             _emit({"ok": True, "run": _load_pipeline_run_full(conn, run_id)})
             return
 

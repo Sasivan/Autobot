@@ -525,6 +525,24 @@ export interface StagesApiResponse {
 export type CaptureInputKind = 'url' | 'file';
 export type CaptureStatus = 'captured' | 'linked_instagram';
 
+export type DetectedModality =
+  | 'article'
+  | 'social_post'
+  | 'product'
+  | 'video'
+  | 'audio'
+  | 'images'
+  | 'document'
+  | 'repo'
+  | 'links';
+
+export interface ExternalMediaLink {
+  url: string;
+  kind: 'video' | 'hls' | 'audio' | 'original_post' | 'download';
+  label: string;
+  heavy_video?: boolean;
+}
+
 export interface CaptureRecord {
   id: number;
   capture_key: string;
@@ -545,6 +563,29 @@ export interface CaptureRecord {
   duplicate_count: number;
   created_at: number;
   updated_at: number;
+  // Enriched Extractor summary fields (optional)
+  platform?: string | null;
+  source_type?: SourceType | null;
+  domain?: string | null;
+  display_title?: string | null;
+  summary?: string | null;
+  thumbnail_url?: string | null;
+  favicon_url?: string | null;
+  detected_modalities?: DetectedModality[];
+  external_media_links?: ExternalMediaLink[];
+  word_count?: number;
+  kept_frames_count?: number;
+  has_audio?: boolean;
+  has_video?: boolean;
+  has_transcript?: boolean;
+  has_product?: boolean;
+  latest_run_id?: number | null;
+  latest_run_status?: PipelineRunStatus | null;
+  latest_run_stage?: PipelineStage | null;
+  latest_run_at?: number | null;
+  latest_run_error?: string | null;
+  unresolved_errors_count?: number;
+  deleted_at?: number | null;
 }
 
 export interface CapturesSummary {
@@ -553,6 +594,7 @@ export interface CapturesSummary {
   file_count: number;
   linked_instagram_count: number;
   duplicate_hits: number;
+  recycle_bin_count?: number;
 }
 
 export interface CapturesListResponse {
@@ -1010,12 +1052,42 @@ export interface WebHeading {
   text: string;
 }
 
+export interface ProductDetails {
+  asin?: string | null;
+  isbn10?: string | null;
+  isbn13?: string | null;
+  title?: string | null;
+  brand_or_author?: string | null;
+  price?: string | null;
+  currency?: string | null;
+  availability?: string | null;
+  rating?: number | null;
+  review_count?: number | null;
+  category?: string | null;
+  image_url?: string | null;
+  bullet_points?: string[];
+  description?: string | null;
+  specifications?: Record<string, string>;
+}
+
 export interface WebStructure {
   headings: WebHeading[];
   paragraph_count: number;
   list_item_count: number;
   code_block_count: number;
   table_count: number;
+  product?: ProductDetails;
+  media_manifest?: {
+    hasVideo?: boolean;
+    videoUrls?: string[];
+    hasAudio?: boolean;
+    audioUrls?: string[];
+    hasImages?: boolean;
+    imageUrls?: string[];
+    hasDocument?: boolean;
+    documentUrls?: string[];
+  };
+  [key: string]: unknown;
 }
 
 export interface WebExtractedLink {
@@ -1455,7 +1527,7 @@ export type PipelineStage =
   | 'repo_doc'
   | 'understanding';
 
-export type PipelineRunStatus = 'queued' | 'running' | 'completed' | 'partial' | 'blocked' | 'failed';
+export type PipelineRunStatus = 'queued' | 'running' | 'completed' | 'partial' | 'blocked' | 'failed' | 'cancelled';
 export type PipelineStageStatus =
   | 'pending'
   | 'running'
@@ -2828,6 +2900,26 @@ export interface ManagementEnrichPreviewResponse {
     user_tags?: string[];
   };
 }
+
+export interface CaptureFullPayload {
+  ok?: boolean;
+  capture: CaptureRecord;
+  source: SourceRecord | null;
+  metadata: SourceMetadataRecord | null;
+  media: MediaAnalysisRecord | null;
+  universal_media?: Record<string, unknown> | null;
+  visual: VisualAnalysisRecord | null;
+  web: WebExtractionRecord | null;
+  repo_doc: RepoDocExtractionRecord | null;
+  understanding: UnderstandingRecord | null;
+  pipeline_runs: PipelineRunRecord[];
+  errors: Record<string, unknown>[];
+  errors_total: number;
+  detected_modalities?: DetectedModality[];
+  external_media_links?: ExternalMediaLink[];
+  stage2?: Record<string, unknown>;
+}
+
 
 
 

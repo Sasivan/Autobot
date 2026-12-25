@@ -263,7 +263,7 @@ export const ELIGIBLE_WEB_TYPES = new Set(['website', 'article', 'social_post', 
 
 const SOCIAL_DOMAINS = new Set([
   'x.com', 'twitter.com', 'reddit.com', 'instagram.com', 'linkedin.com',
-  'facebook.com', 'threads.net', 'tiktok.com', 'bsky.app', 'mastodon.social',
+  'facebook.com', 'threads.net', 'threads.com', 'tiktok.com', 'bsky.app', 'mastodon.social',
   'youtube.com', 'youtu.be',
 ]);
 
@@ -1568,8 +1568,12 @@ async function extractRedditContent(
           }
         }
       }
-      const prevSrc = obj.preview?.images?.[0]?.source?.url;
-      if (typeof prevSrc === 'string') pushMediaRef(prevSrc, 'image', title || 'Reddit preview');
+      if (Array.isArray(obj.preview?.images)) {
+        for (const pImg of obj.preview.images) {
+          const prevSrc = pImg?.source?.url;
+          if (typeof prevSrc === 'string') pushMediaRef(prevSrc, 'image', title || 'Reddit preview');
+        }
+      }
     };
 
     inspectRedditPostMedia(post);
